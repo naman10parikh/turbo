@@ -34,6 +34,8 @@ export interface IRSchema {
   readonly items?: IRSchema;
   readonly properties?: readonly IRProperty[];
   readonly minLength?: number;
+  /** The value may also be null (3.0 `nullable: true`, 3.1 `type: [T, "null"]`). */
+  readonly nullable?: boolean;
   /** Set when this object came from a named component (used to name the Zod export). */
   readonly refName?: string;
 }

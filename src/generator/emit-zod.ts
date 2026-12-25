@@ -9,7 +9,7 @@
 import type { IRProperty, IRSchema } from "./ir.js";
 
 /** Emit a Zod expression for a single (non-object) schema node. */
-function emitLeaf(s: IRSchema): string {
+function emitLeaf(s: IRSchema, dropDefaults: boolean): string {
   switch (s.kind) {
     case "string":
       return s.minLength !== undefined ? `z.string().min(${s.minLength})` : "z.string()";
@@ -26,7 +26,7 @@ function emitLeaf(s: IRSchema): string {
       return values.every((v) => typeof v === "string") ? `z.enum([${vals}])` : `z.literal([${vals}])`;
     }
     case "array":
-      return `z.array(${emitSchema(s.items ?? { kind: "unknown" }, false)})`;
+      return `z.array(${emitSchema(s.items ?? { kind: "unknown" }, dropDefaults)})`;
     case "object":
       return emitObject(s, false);
     case "unknown":
@@ -57,8 +57,9 @@ function emitObject(s: IRSchema, dropDefaults: boolean): string {
 
 /** Emit a Zod expression for any schema node. `dropDefaults` cascades into objects. */
 export function emitSchema(s: IRSchema, dropDefaults: boolean): string {
+  if (s.nullable) return `${emitSchema({ ...s, nullable: false }, dropDefaults)}.nullable()`;
   if (s.kind === "object") return emitObject(s, dropDefaults);
-  return emitLeaf(s);
+  return emitLeaf(s, dropDefaults);
 }
 
 /**
@@ -72,8 +73,11 @@ export function emitNamedSchema(
 ): string {
   if (opts.partial) {
     // Dedicated PATCH schema: build the base WITHOUT defaults, then `.partial()` it.
-    const base = emitSchema(schema, /* dropDefaults */ true);
-    return `export const ${exportName} = ${base}.partial();`;
+    // `.partial()` exists on the object itself, not on its `.nullable()` wrapper.
+    const plain = schema.kind === "object" ? { ...schema, nullable: false } : schema;
+    const base = emitSchema(plain, /* dropDefaults */ true);
+    // Only a plain `z.object({...})` has `.partial()`; an enum, array or string would throw at import.
+    return `export const ${exportName} = ${base}${base.endsWith("})") ? ".partial()" : ""};`;
   }
   return `export const ${exportName} = ${emitSchema(schema, /* dropDefaults */ false)};`;
 }

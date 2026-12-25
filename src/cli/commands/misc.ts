@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { DETECTORS } from "../../audit/detectors/index.js";
+import { DETECTORS, isCode } from "../../audit/detectors/index.js";
 import type { Finding, ScanFile } from "../../audit/types.js";
 import { runEvalPyramid } from "../../eval/runner.js";
 import { emitJson, fail, info, ok as printOk, warn } from "../io.js";
@@ -27,6 +27,14 @@ export function runStreamDoctor(opts: { file: string; json: boolean }): void {
   } catch (e) {
     if (opts.json) emitJson({ ok: false, error: `cannot read ${path}` });
     fail(`turbo stream-doctor: cannot read ${path}: ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+
+  // The detectors skip anything that is not TS/JS source, so "no traps" would mean "not scanned".
+  if (!isCode(path)) {
+    const msg = `not a TypeScript or JavaScript source file: ${path}`;
+    if (opts.json) emitJson({ ok: false, error: msg });
+    fail(`turbo stream-doctor: ${msg}`);
     return;
   }
 

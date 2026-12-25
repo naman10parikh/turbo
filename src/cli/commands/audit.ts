@@ -18,7 +18,7 @@ export interface AuditOptions {
 }
 
 const SKIP_DIRS = new Set(["node_modules", "dist", ".git", ".accept", "coverage"]);
-const SCAN_EXT = /\.(ts|tsx|js|mjs|cjs|ya?ml)$/;
+const SCAN_EXT = /\.([cm]?[jt]s|[jt]sx|ya?ml)$/;
 
 /** Recursively collect scannable files (relative paths) under a root. */
 function collectFiles(root: string): ScanFile[] {

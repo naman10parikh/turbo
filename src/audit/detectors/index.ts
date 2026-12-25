@@ -15,7 +15,7 @@ function eachLine(file: ScanFile, fn: (line: string, num: number) => void): void
 
 /** Only scan TS/JS source (not the generated openapi JSON-as-const or configs) for code smells. */
 function isCode(path: string): boolean {
-  return /\.(ts|tsx|js|mjs|cjs)$/.test(path) && !/\.d\.ts$/.test(path);
+  return /\.([cm]?[jt]s|[jt]sx)$/.test(path) && !/\.d\.[cm]?ts$/.test(path);
 }
 
 /** Blank out comments, strings and regex literals, keeping length + newlines (offsets stay valid). */
@@ -86,7 +86,7 @@ const p02: Detector = {
         const isTopLevel = !indented && /^(export\s+)?(let|var|const)\b/.test(trimmed);
         // new Map()/Set() assigned to a top-level let/var (mutable cross-request cache).
         // Allow an optional generic type-arg list — `new Map<string, string>()` is the same smell.
-        if (isTopLevel && /^(export\s+)?(let|var)\b.*\b(new\s+(Map|Set)\s*(<[^>]*>)?\s*\()/.test(trimmed)) {
+        if (isTopLevel && /^(export\s+)?(let|var)\b.*\b(new\s+(Map|Set)\s*(<.*>)?\s*\()/.test(trimmed)) {
           findings.push({
             pitfall: "P-02",
             file: file.path,
@@ -124,7 +124,7 @@ const p04: Detector = {
       const masked = maskText(file.text);
       // Flag a schema that carries .default() AND is .partial()'d in the same expression chain
       // (the exact symptom: a defaulted schema being partial'd to validate PATCH).
-      eachLine(file, (line, num) => {
+      eachLine({ path: file.path, text: masked }, (line, num) => {
         if (/\.default\(/.test(line) && /\.partial\(\)/.test(line)) {
           findings.push({
             pitfall: "P-04",
@@ -136,6 +136,33 @@ const p04: Detector = {
           });
         }
       });
+      // Same chain over several lines: `z.object({ …own field with .default()… }).partial()`.
+      // Depth 2 is the object's own fields; a default inside a nested array item is not reset by PATCH.
+      for (const m of masked.matchAll(/\bz\.object\(/g)) {
+        let i = (m.index ?? 0) + m[0].length - 1;
+        let depth = 0;
+        let ownDefault = false;
+        for (; i < masked.length; i++) {
+          const ch = masked.charAt(i);
+          if ("([{".includes(ch)) depth++;
+          else if (")]}".includes(ch)) {
+            depth--;
+            if (depth === 0) break;
+          } else if (depth === 2 && masked.startsWith(".default(", i)) ownDefault = true;
+        }
+        const chained = /^\)\s*\.partial\(\)/.exec(masked.slice(i));
+        if (!ownDefault || !chained) continue;
+        const line = masked.slice(0, i + chained[0].length).split("\n").length;
+        if (findings.some((f) => f.file === file.path && f.line === line)) continue; // the line check has it
+        findings.push({
+          pitfall: "P-04",
+          file: file.path,
+          line,
+          severity: "critical",
+          message:
+            "`.default()` survives under a chained `.partial()` (Zod 4) — a PATCH omitting this field resets it. Use a dedicated no-default PATCH schema.",
+        });
+      }
       // Cross-line: a const that both has .default() and is referenced by a *.partial() PATCH schema.
       // Check EVERY create-schema in the file, each against its own statement only.
       for (const m of masked.matchAll(/const\s+(\w*[Cc]reate\w*)\s*=\s*z\.object\(/g)) {
@@ -168,9 +195,9 @@ const p09: Detector = {
     const findings: Finding[] = [];
     const scripts = (pkg?.scripts ?? {}) as Record<string, string>;
     const hasGate = Object.values(scripts).some((s) => /tsc[^\n]*--noEmit/.test(s));
-    // Also accept a CI workflow with the gate.
+    // Also accept a CI workflow with the gate (a commented-out step is not a gate).
     const ciHasGate = files.some(
-      (f) => /\.ya?ml$/.test(f.path) && /tsc[^\n]*--noEmit/.test(f.text),
+      (f) => /\.ya?ml$/.test(f.path) && /tsc[^\n]*--noEmit/.test(f.text.replace(/(^|\s)#[^\n]*/g, "$1")),
     );
     if (!hasGate && !ciHasGate) {
       findings.push({
@@ -201,9 +228,13 @@ const p10p11: Detector = {
       // entry), NOT a bare mention — a comment or string that merely names the header must not mask
       // the P-10 finding (T-council false-negative). The header value `no` is the fix; we accept any
       // set form to avoid over-fitting.
+      // In masked text a comment is blank and a string is `_`, so the match start tells which it is.
+      const masked = maskText(text);
       const setsAccelBuffering =
-        /\bheader\s*\(\s*["'`]X-Accel-Buffering["'`]/i.test(text) ||
-        /["'`]X-Accel-Buffering["'`]\s*:/i.test(text);
+        [...text.matchAll(/\bheader\s*\(\s*["'`]X-Accel-Buffering["'`]/gi)].some(
+          (m) => masked.charAt(m.index ?? 0) === text.charAt(m.index ?? 0),
+        ) ||
+        [...text.matchAll(/["'`]X-Accel-Buffering["'`]\s*:/gi)].some((m) => masked.charAt(m.index ?? 0) === "_");
       if (!setsAccelBuffering) {
         findings.push({
           pitfall: "P-10",
@@ -216,7 +247,6 @@ const p10p11: Detector = {
       }
       // 3rd-arg error handler: streamSSE(c, cb, onError) — flag EVERY 2-arg call (a guarded route in
       // the same file must not mask an unguarded one).
-      const masked = maskText(text);
       for (const call of masked.matchAll(/\bstreamSSE\s*\(/g)) {
         const at = call.index ?? 0;
         if (countArgs(masked, at + call[0].length - 1) !== 2) continue;
@@ -269,13 +299,21 @@ const s11: Detector = {
     for (const file of files) {
       if (!isCode(file.path)) continue;
       const text = file.text;
-      // cors({ origin: "*", credentials: true }) in any order.
-      if (/cors\s*\(\s*\{[\s\S]*?origin\s*:\s*["'`]\*["'`][\s\S]*?credentials\s*:\s*true/.test(text) ||
-        /cors\s*\(\s*\{[\s\S]*?credentials\s*:\s*true[\s\S]*?origin\s*:\s*["'`]\*["'`]/.test(text)) {
+      // cors({ origin: "*", credentials: true }) in any order — both inside the SAME call.
+      const masked = maskText(text);
+      for (const call of masked.matchAll(/cors\s*\(/g)) {
+        const at = call.index ?? 0;
+        let end = at + call[0].length;
+        for (let depth = 1; end < masked.length && depth > 0; end++) {
+          if ("([{".includes(masked.charAt(end))) depth++;
+          else if (")]}".includes(masked.charAt(end))) depth--;
+        }
+        const args = text.slice(at, end);
+        if (!/origin\s*:\s*["'`]\*["'`]/.test(args) || !/credentials\s*:\s*true/.test(args)) continue;
         findings.push({
           pitfall: "S-11",
           file: file.path,
-          line: text.slice(0, text.search(/cors\s*\(/)).split("\n").length,
+          line: text.slice(0, at).split("\n").length,
           severity: "critical",
           message: "CORS `origin: '*'` WITH `credentials: true` — a credentialed wildcard leak. Pin explicit origins.",
         });
