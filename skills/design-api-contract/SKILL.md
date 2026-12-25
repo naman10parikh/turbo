@@ -27,9 +27,9 @@ Invoke when the user (or a coding agent) asks to:
 3. **Version with URL-path `/v1`, additive-only (O-10).** `/v1` and `/v2` are separate cache keys for free, self-documenting, curl-able by agents and humans. **Additive within a major; breaking ⇒ `/vN+1`.** Do NOT cargo-cult Stripe date-versioning-with-transforms below Stripe scale — it's a major engineering investment with no credible small-scale success report. (Escape hatch: header versioning for internal service-to-service.) The cheapest version is the one you never cut — additive-only changes need no new version.
 4. **Be the 17% (O-11) — contract tests + sunset policy, or it's theater.** 60% of teams version but only 17% contract-test; path versioning averages 2.3 zombie versions/service. Enforce:
    ```bash
-   turbo contract <dir> --diff <prior-openapi.json>   # assert responses parse vs /openapi.json; oasdiff gate; RPC `typeof app` compile
+   cd <dir> && npm install && npm run contract   # in a service turbo generated; `turbo contract` is not built yet and exits 2
    ```
-   - **runtime conformance:** a sampled real response validates against `/openapi.json`.
+   - **runtime conformance:** a sampled real response validates against `/openapi.json`. `npm run contract` does not check this: it only checks that routes answer with JSON. Write this test yourself.
    - **diff gate:** `oasdiff`/`openapi-diff` in CI fails on a breaking spec diff.
    - **day-1 sunset policy:** a deprecation header + a 12–24 month window written when `/v1` ships, not later. (Pact — consumer-driven — only for high-value seams with many independent consumers; don't Pact everything.)
 5. **Handle the Date trap (S-12):** `JSON.stringify` serializes `Date` → string, so a Hono RPC client infers `createdAt: string`, not `Date`. Either parse ISO strings to `Date` on the client **and document the wire type as string in the contract**, OR use **oRPC** (handles Date/URL/Set/Map natively) when rich types matter pervasively — a concrete reason to prefer oRPC for external rich-type APIs.
@@ -41,4 +41,4 @@ Invoke when the user (or a coding agent) asks to:
 - the versioning scheme (URL `/v1`, additive-only) + the explicit "not date-versioning, here's why"
 - the enforcement set: runtime conformance check · `oasdiff` CI gate · day-1 sunset policy + deprecation header
 - the Date-handling decision (explicit ISO parse + documented wire type, or oRPC native)
-- `turbo contract` result (conformant + no breaking diff)
+- `npm run contract` result, and the spec diff result (no breaking change)

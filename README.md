@@ -99,7 +99,7 @@ In one step, straight from GitHub:
 npx -y -p github:naman10parikh/turbo turbo --help
 ```
 
-From a clone (Node 22 or later, pnpm):
+From a clone (Node 22.12 or later, pnpm):
 
 ```bash
 git clone https://github.com/naman10parikh/turbo && cd turbo
@@ -121,13 +121,13 @@ Its acceptance test is one command, `turbo api --spec petstore.openapi.json --ou
 
 | Command | What it does |
 |---|---|
-| `turbo api --spec <openapi> [--out <dir>] [--runtime node\|workers] [--json]` | **The acceptance test** — OpenAPI → typed Hono service, contract tests green. |
+| `turbo api --spec <openapi> [--out <dir>] [--runtime node] [--force] [--json]` | **The acceptance test** — OpenAPI → typed Hono service, contract tests green. |
 | `turbo scaffold [--name <n>] [--out <dir>]` | Stand up a blank law-compliant Hono service (w3cj baseline, deps bumped to current pins). |
 | `turbo audit <dir> [--json]` | Run the KNOWN-PITFALLS detectors over a service (`P-02` module-scope `new Map()`, `P-04` defaulted PATCH, `P-09` missing `tsc` gate, SSE/RPC/CORS), findings keyed by P-ID. |
 | `turbo check [--json]` | Version-drift oracle: stale pins, the Hono security floor, EOL runtimes. Offline-safe. |
-| `turbo contract <dir> [--diff <old-spec>]` | Contract-test a service vs its `/openapi.json` + RPC type. |
-| `turbo stream-doctor <file>` | Audit an SSE route for the streaming traps (missing 3rd-arg handler, `X-Accel-Buffering: no`, `while(!aborted)`). |
-| `turbo migrate-plan <dir> --to <fastify\|hono>` | Emit a Strangler-Fig (wrap-then-strangle) migration plan — never big-bang. |
+| `turbo contract <dir>` | Planned, not built yet: it exits 2. Use `npm run contract` inside the generated service. |
+| `turbo stream-doctor <file>` | Audit an SSE route for the streaming traps (missing 3rd-arg handler, missing `X-Accel-Buffering: no`). |
+| `turbo migrate-plan <dir> --to <fastify\|hono>` | Planned, not built yet: it exits 2. For the method (wrap, then strangle; never big-bang), run `turbo explain S-07`. |
 | `turbo brain <query>` | BM25 ranked search over the [`brain/`](brain/) expertise corpus. |
 | `turbo explain <P-id\|S-id\|O-id>` | Print a pitfall/scenario/opinion by ID with its detection + fix. |
 | `turbo eval [--level 1\|2\|3]` | Run the Hamel eval pyramid L1/L2/L3 over the golden tasks (G1–G13). |
@@ -159,7 +159,7 @@ via `turbo brain` / `turbo explain`:
 build-step, typed-RPC gap) is real but *moved* the risk rather than deleting it — into CI via `tsc --noEmit`,
 into concurrency via Fluid, into the experimental column for native deps. turbo's edge is reading the asterisk.
 
-**The weekly loop.** Every Monday at 09:00 UTC, `.github/workflows/rsi.yml` installs and builds turbo, runs the six DSIP steps (re-verify the tool matrix, run the eval pyramid, propose a pin bump, validate it, never ship it), and keeps the proposal as a run artifact for a person to review.
+**The weekly loop.** Every Monday at 09:00 UTC, `.github/workflows/rsi.yml` installs and builds turbo, runs the six DSIP steps (re-verify the tool matrix, run the eval pyramid, propose a pin bump, validate it, never ship it), and keeps the proposal as a run artifact for a person to review. For now the proposal describes a planted test pin; real drift shows only in the job log.
 
 **Boundary.**
 
@@ -196,7 +196,7 @@ Every project in this fleet is graded on the same 11 harness components and on s
 
 - [`AGENTS.md`](AGENTS.md) — the agent-facing operating guide (tool list, boundary, the NOT-list).
 - [`llms.txt`](llms.txt) — the LLM index (skills, MCP, brain, P-/S-/O- ID index).
-- [`CLAUDE.md`](CLAUDE.md) — voice, the law, the default stack, the build order.
+- [`CLAUDE.md`](CLAUDE.md) — voice, the law, the default stack, the commit convention.
 - [`identity/SOUL.md`](identity/SOUL.md) — the full persona.
 
 <!-- fleet:footer:start -->

@@ -77,6 +77,16 @@ try {
   }
   process.stdout.write(`✓ tools/list returned all 8 with JSON-Schema inputSchemas: ${names.join(", ")}\n`);
 
+  // 1b) Descriptions tell the truth: contract_test is a stub, and stream_doctor covers P-10/P-11 only.
+  const describe = (name) => tools.find((t) => t.name === name)?.description ?? "";
+  if (!/not built yet/i.test(describe("contract_test"))) fail(`contract_test description must say it is not built yet: ${describe("contract_test")}`);
+  if (/P-12/.test(describe("stream_doctor"))) fail(`stream_doctor description claims P-12, which no detector covers: ${describe("stream_doctor")}`);
+  const stubRes = await client.callTool({ name: "contract_test", arguments: {} });
+  if (stubRes.isError !== true || JSON.parse(stubRes.content?.[0]?.text ?? "{}").stub !== true) {
+    fail(`contract_test must return isError:true with stub:true: ${JSON.stringify(stubRes).slice(0, 200)}`);
+  }
+  process.stdout.write("✓ tool descriptions match the CLI (contract_test is a stub, stream_doctor covers P-10/P-11)\n");
+
   // 2) scaffold_service → round-trip → {ok:true, out, files}.
   const sOut = mkdtempSync(join(tmpdir(), "turbo-mcp-scaffold-"));
   const sBody = await callOk("scaffold_service", { name: "demo", out: sOut }, "scaffold_service");

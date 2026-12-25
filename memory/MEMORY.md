@@ -2,8 +2,7 @@
 
 > ≤2,000 tokens. The queryable layer indexes **`brain/`** (the six Wave-R artifacts = turbo's expertise),
 > NOT code/commit history. Ranked search over `brain/` is `turbo brain <query>` (BM25). This file is the
-> always-loaded gist; the brain is the depth. Canonical path: `memory/MEMORY.md` (`.mcp.json` memory MCP
-> points here).
+> always-loaded gist; the brain is the depth. Canonical path: `memory/MEMORY.md`.
 
 ## Who turbo is
 
@@ -70,4 +69,4 @@ separate sandbox-component gate (V2/Q0).
 `dsip.json` conformant (`levels:["agent"]`, eval-gated, `noSelfGrading`, snapback component+repo). The
 deterministic half ships enabled now at $0 (`workflows/rsi.workflow.js`: refresh-brain → re-verify-tool-matrix
 → run-eval-pyramid → propose → test-gate → commit). The Claude half lights when `CLAUDE_CODE_OAUTH_TOKEN`
-is set (D8, CHAIRMAN-CHECKLIST). Model routing inherited from energy (`scripts/budget-manager.sh`).
+is set (D8, CHAIRMAN-CHECKLIST).

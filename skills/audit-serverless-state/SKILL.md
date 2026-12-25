@@ -22,7 +22,11 @@ Also invoke proactively before shipping any service that has module-scope state.
    ```bash
    turbo audit <service-dir> --json
    ```
-   The P-02 detector greps `app/api/**` for `new Map()` / `new Set()` / object-as-cache at module scope and lazy-init `if (!cachedClient) cachedClient = createClient()` above a handler. It reports `[{pitfall:"P-02", file, line, severity}]`.
+   The P-02 detector reads every JS and TS file in the folder. It flags a top-level `let` or `var` that holds `new Map()` or `new Set()`, and a top-level `let x = null` or `undefined`. It reports `[{pitfall:"P-02", file, line, severity}]`.
+   It misses `const cache = new Map()` and plain objects used as a cache, so zero P-02 is not proof. Search for the `const` form too, and check each hit for later writes:
+   ```bash
+   grep -rnE --include='*.ts' --include='*.js' --exclude-dir=node_modules '^(export )?const .*new (Map|Set)[<(]' <service-dir>
+   ```
 2. **Understand why local testing can't catch it.** The bug is **invisible in `vercel dev`** — emulators don't reuse containers, so the race never fires locally. Never accept "it works locally" as proof. The condition: Vercel **Fluid Compute is default-on (2026)**; one warm instance serves dozens (peaks past 250) of concurrent requests that **share and race** module state.
 3. **For each finding, apply the fix (route, don't rebuild):**
    - Treat everything outside the handler as a **constant**. Move mutable state into **function scope**.

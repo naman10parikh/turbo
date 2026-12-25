@@ -136,12 +136,12 @@ export const TURBO_TOOLS: readonly TurboTool[] = [
   {
     name: "contract_test",
     description:
-      "Contract-test a service vs its /openapi.json + the RPC `typeof app` compile check (oasdiff gate vs a prior spec). Maps to `turbo contract`.",
+      "Not built yet: always returns isError with `stub: true`. In a service turbo generated, run `npm install && npm run contract` instead. Maps to `turbo contract`.",
     inputSchema: {
       type: "object",
       properties: {
         dir: { type: "string", description: "the service directory" },
-        oldSpec: { type: "string", description: "a prior spec path for the diff gate (optional)" },
+        oldSpec: { type: "string", description: "a prior spec path for the planned diff gate (optional, ignored today)" },
       },
       additionalProperties: false,
     },
@@ -156,7 +156,7 @@ export const TURBO_TOOLS: readonly TurboTool[] = [
   {
     name: "stream_doctor",
     description:
-      "Audit one streaming route file for the SSE traps: missing 3rd-arg error handler, missing X-Accel-Buffering:no, body re-read (P-10/P-11/P-12, S-08). Maps to `turbo stream-doctor`.",
+      "Audit one streaming route file for two SSE traps: missing X-Accel-Buffering:no (P-10) and missing 3rd-arg error handler (P-11). It does not check for a re-read body. Maps to `turbo stream-doctor`.",
     inputSchema: {
       type: "object",
       properties: { file: { type: "string", description: "the source file containing the streaming route" } },

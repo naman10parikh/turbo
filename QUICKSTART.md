@@ -1,3 +1,3 @@
 # turbo — Quickstart
 
-Where everything lives (the harness formula): see CLAUDE.md → "Harness components".
+To install and run turbo, see [README.md](README.md#quick-start). For a map of its docs and surfaces, see [llms.txt](llms.txt).

@@ -15,7 +15,7 @@ Result<T,E> · SSE · Bun for CLIs/tests · ship Vercel-Node, promote latency-cr
 
 ## Start here
 - [AGENTS.md](./AGENTS.md): What turbo does, how to invoke every CLI/MCP tool, the boundary, the NOT-list.
-- [CLAUDE.md](./CLAUDE.md): Claude Code operating doc for this repo (the voice + the energy law + cluster order).
+- [CLAUDE.md](./CLAUDE.md): Claude Code operating doc for this repo (the voice, the energy law and the commit convention).
 - [GEMINI.md](./GEMINI.md): Gemini CLI's context file; it imports AGENTS.md.
 - [README.md](./README.md): what turbo is, the one-step install for every coding agent, the quick start.
 
@@ -28,13 +28,13 @@ Result<T,E> · SSE · Bun for CLIs/tests · ship Vercel-Node, promote latency-cr
 - [memory/LEARNINGS.md](./memory/LEARNINGS.md): corrections that became rules.
 
 ## Tools — the `turbo` CLI (Bash-invokable, `--json` on data commands)
-- `turbo api --spec <openapi> [--out <dir>] [--runtime node|workers] [--json]` — **THE acceptance test:** OpenAPI → typed Hono service, contract tests green.
+- `turbo api --spec <openapi> [--out <dir>] [--runtime node] [--force] [--json]` — **THE acceptance test:** OpenAPI → typed Hono service, contract tests green.
 - `turbo scaffold [--name <n>] [--out <dir>]` — blank law-compliant Hono service (w3cj baseline, deps bumped).
-- `turbo audit <dir> [--json]` — the 16-pitfall audit over a service (findings keyed by P-ID).
+- `turbo audit <dir> [--json]` — six pitfall detectors over a service (findings keyed by P-ID). It does not cover all 16 pitfalls.
 - `turbo check [--json]` — version-drift oracle (stale pins, the Hono security floor, EOL runtimes). Offline-safe.
-- `turbo contract <dir> [--diff <old-spec>]` — contract-test vs `/openapi.json` + RPC `typeof app` + a spec diff-gate.
+- `turbo contract <dir>`: planned, not built yet; it exits 2. Use `npm run contract` inside the generated service.
 - `turbo stream-doctor <file>` — audit a streaming route for the SSE traps.
-- `turbo migrate-plan <dir> --to <fastify|hono>` — a Strangler-Fig migration plan (never big-bang).
+- `turbo migrate-plan <dir> --to <fastify|hono>`: planned, not built yet; it exits 2. For the method, run `turbo explain S-07`.
 - `turbo brain <query>` — BM25 ranked search over `brain/` (the Memory layer).
 - `turbo explain <P-id|S-id|O-id>` — print a pitfall/scenario/opinion by ID with detection + fix.
 - `turbo eval [--level 1|2|3]` — run the eval pyramid (G1–G13).
@@ -43,8 +43,8 @@ Result<T,E> · SSE · Bun for CLIs/tests · ship Vercel-Node, promote latency-cr
 - [src/mcp/server.ts](./src/mcp/server.ts): the server; its bin is `turbo-mcp`. Start it with `npx -y -p github:naman10parikh/turbo turbo-mcp`.
 - [.mcp.json](./.mcp.json): starts the `turbo` server from GitHub (no secrets); [.mcp.dev.json](./.mcp.dev.json) starts the local build and the developer servers (env refs only).
 - **Endpoint / transport:** default **stdio** — `node dist/mcp/server.js` (or the `turbo-mcp` bin). Each tool
-  shells out to the `turbo` CLI with `--json`. A hosted **`@hono/mcp` Streamable-HTTP** variant is the
-  documented dual-mode (same tool list over HTTP).
+  shells out to the `turbo` CLI with `--json`. A hosted **`@hono/mcp` Streamable-HTTP** variant is
+  planned, not built yet.
 - **`tools/list`** returns: `scaffold_service` (→`turbo scaffold`), `gen_from_openapi` (→`turbo api`),
   `audit_service` (→`turbo audit`), `check_versions` (→`turbo check`), `contract_test` (→`turbo contract`),
   `stream_doctor` (→`turbo stream-doctor`), `explain_pitfall` (→`turbo explain`), `search_brain` (→`turbo brain`).
@@ -71,9 +71,9 @@ Result<T,E> · SSE · Bun for CLIs/tests · ship Vercel-Node, promote latency-cr
 - [contract-reviewer](./.claude/agents/contract-reviewer.md): the contract-drift class — S-06, S-09, S-12.
 
 ## Plugin / hooks / RSI
-- [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) and [.claude-plugin/marketplace.json](./.claude-plugin/marketplace.json): the Claude Code plugin (MCP + 5 skills + the two law gates + 2 agents). `/plugin install turbo --marketplace naman10parikh/turbo`.
+- [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) and [.claude-plugin/marketplace.json](./.claude-plugin/marketplace.json): the Claude Code plugin (MCP + 5 skills + the two law gates + 2 agents). Install: `/plugin marketplace add naman10parikh/turbo`, then `/plugin install turbo@turbo`.
 - [hooks/hooks.json](./hooks/hooks.json): the plugin's hooks (the same two gates; their log goes to a temp file).
-- [.claude/settings.json](./.claude/settings.json): hook wiring — a `tsc --noEmit` commit-gate + a `new Map()`/PATCH grep-gate (the dogfood: turbo's harness obeys turbo's law). Blocks logged to `.claude/hooks/gate.log`.
+- [.claude/settings.json](./.claude/settings.json): hook wiring — a `tsc --noEmit` commit-gate + a `new Map()`/PATCH grep-gate (the dogfood: turbo's harness obeys turbo's law). Those blocks are logged to `.claude/hooks/gate.log`. Two more guards refuse dangerous shell commands and access to secret files; they log to `~/.claude/hooks-logs/`.
 - [workflows/rsi.workflow.js](./workflows/rsi.workflow.js): the deterministic $0 RSI loop (the 6 dsip steps). `node workflows/rsi.workflow.js --deterministic`.
 
 ## The hard boundary (do NOT cross)
