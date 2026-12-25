@@ -89,7 +89,7 @@ jobs:
   # `tests/e2e/run.sh` shims it into node_modules via TURBO_GLOBAL_NM (the exact local pattern). Drives
   # the cockpit (4 views) + the full CLI acceptance flow from a clean dir; needs no secrets.
   cockpit-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright does not support ubuntu-26.04 yet
     # Backstop: any hang fast-fails at 12min instead of GitHub's 6h job timeout.
     timeout-minutes: 12
     # BEST-EFFORT (does NOT block merge). The REAL acceptance bar is the `accept` job above (codegen →
