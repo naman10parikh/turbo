@@ -16,6 +16,9 @@ export interface IRProperty {
   readonly defaultValue?: unknown;
 }
 
+/** One enum member, kept in its JSON type (an integer enum must not become strings). */
+export type IREnumValue = string | number | boolean | null;
+
 /** A normalized JSON-schema-ish node. `kind` drives the Zod emitter. */
 export interface IRSchema {
   readonly kind:
@@ -27,7 +30,7 @@ export interface IRSchema {
     | "array"
     | "object"
     | "unknown";
-  readonly enumValues?: readonly string[];
+  readonly enumValues?: readonly IREnumValue[];
   readonly items?: IRSchema;
   readonly properties?: readonly IRProperty[];
   readonly minLength?: number;

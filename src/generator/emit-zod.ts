@@ -20,8 +20,10 @@ function emitLeaf(s: IRSchema): string {
     case "boolean":
       return "z.boolean()";
     case "enum": {
-      const vals = (s.enumValues ?? []).map((v) => JSON.stringify(v)).join(", ");
-      return `z.enum([${vals}])`;
+      const values = s.enumValues ?? [];
+      const vals = values.map((v) => JSON.stringify(v)).join(", ");
+      // `z.enum` takes strings only; `z.literal` holds number/boolean/null members.
+      return values.every((v) => typeof v === "string") ? `z.enum([${vals}])` : `z.literal([${vals}])`;
     }
     case "array":
       return `z.array(${emitSchema(s.items ?? { kind: "unknown" }, false)})`;

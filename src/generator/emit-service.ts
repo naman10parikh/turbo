@@ -27,7 +27,9 @@ function pascal(name: string): string {
 
 /** The exported Zod symbol name for a named component schema. */
 function schemaExportName(name: string): string {
-  return `${pascal(name)}Schema`;
+  // OpenAPI component names may hold `-`, `.` or a leading digit; a TS identifier may not.
+  const safe = pascal(name).replace(/[^A-Za-z0-9_]/g, "_");
+  return `${/^[0-9]/.test(safe) ? "_" : ""}${safe}Schema`;
 }
 
 /** Emit `src/schemas.ts` — all named component schemas as Zod exports. */
@@ -151,6 +153,7 @@ export function buildSample(schema: z.ZodTypeAny): unknown {
   }
   if (schema instanceof z.ZodArray) return [];
   if (schema instanceof z.ZodEnum) return (schema.options as string[])[0];
+  if (schema instanceof z.ZodLiteral) return [...schema.values][0];
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodDefault) {
     return buildSample((schema as unknown as { unwrap: () => z.ZodTypeAny }).unwrap());
   }

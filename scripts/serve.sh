@@ -17,9 +17,13 @@ fi
 # The Eval view reads a cached result (turbo eval takes ~22s — too slow per-request). Refresh
 # the cache once in the background if it's missing or older than the latest source change.
 # Read-only: this runs `turbo eval` (the eval pyramid), never a build/scaffold/audit-of-a-tree.
-if [ ! -f eval/eval-result.json ]; then
+# -s, not -f: a warm-up that died leaves an empty file, which must be rebuilt.
+if [ ! -s eval/eval-result.json ]; then
   echo "warming eval cache in the background (eval/eval-result.json)…" >&2
-  ( node dist/cli/index.js eval --json > eval/eval-result.json 2>/dev/null || true ) &
+  # Write to a per-start file, then move it: two warm-ups at once must not mix their output.
+  tmp="dist/eval-result.$$.json"
+  ( node dist/cli/index.js eval --json > "$tmp" 2>/dev/null || true
+    if [ -s "$tmp" ]; then mv -f "$tmp" eval/eval-result.json; else rm -f "$tmp"; fi ) &
 fi
 
 exec node web/server.mjs

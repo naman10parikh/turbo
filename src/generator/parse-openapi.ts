@@ -7,6 +7,7 @@
 import SwaggerParser from "@apidevtools/swagger-parser";
 import { err, ok, type Result } from "../core/result.js";
 import type {
+  IREnumValue,
   IRNamedSchema,
   IROperation,
   IRPathParam,
@@ -18,7 +19,7 @@ import type {
 /** Minimal structural view of the OpenAPI subset turbo generates from. */
 interface OASchema {
   type?: string;
-  enum?: string[];
+  enum?: IREnumValue[];
   items?: OASchema;
   properties?: Record<string, OASchema>;
   required?: string[];
@@ -65,7 +66,9 @@ function jsonMedia(content: Record<string, OAMediaType> | undefined): OASchema |
 function normalizeSchema(s: OASchema | undefined): IRSchema {
   if (!s) return { kind: "unknown" };
   if (s.enum && s.enum.length > 0) {
-    return { kind: "enum", enumValues: s.enum.map(String) };
+    // Only a string-typed enum is stringified (unquoted YAML like `enum: [1, 2]`); others keep their type.
+    const enumValues = s.type === "string" ? s.enum.map((v) => (v === null ? v : String(v))) : s.enum;
+    return { kind: "enum", enumValues };
   }
   switch (s.type) {
     case "string":

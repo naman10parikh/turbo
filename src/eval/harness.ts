@@ -33,8 +33,9 @@ export function run(cmd: string, args: string[], cwd?: string): Result<string, s
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: process.env, maxBuffer: 1024 * 1024 * 32 });
   if (r.error) return err(`${cmd} failed to spawn: ${r.error.message}`);
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-  if (typeof r.status === "number" && r.status !== 0) {
-    return err(`${cmd} ${args.join(" ")} exited ${r.status}: ${out.trim().slice(0, 400)}`);
+  // `status` is null when a signal killed the child (e.g. out of memory): a failure, never a pass.
+  if (r.status !== 0) {
+    return err(`${cmd} ${args.join(" ")} exited ${r.status ?? r.signal}: ${out.trim().slice(0, 400)}`);
   }
   return ok(out);
 }

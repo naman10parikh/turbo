@@ -5,7 +5,7 @@
  * agent-operability surface (O-13): Pino JSON logs, `/health`, `/openapi.json` + Scalar, and the
  * runnable `contract` test that the acceptance CI's `npm run contract` step invokes.
  */
-import type { ServiceIR } from "./ir.js";
+import type { IREnumValue, ServiceIR } from "./ir.js";
 
 /** `src/logger.ts` — structured Pino JSON logs (NOT console.log prose — O-13). */
 export function pinoSource(): string {
@@ -195,28 +195,32 @@ export function gitignoreSource(): string {
 
 interface OAProp {
   type?: string;
-  enum?: readonly string[];
+  enum?: readonly IREnumValue[];
   items?: OAProp;
   properties?: Record<string, OAProp>;
+  required?: readonly string[];
   minLength?: number;
 }
 
 function irNodeToOA(schema: {
   kind: string;
-  enumValues?: readonly string[];
+  enumValues?: readonly IREnumValue[];
   items?: unknown;
-  properties?: ReadonlyArray<{ name: string; schema: unknown }>;
+  properties?: ReadonlyArray<{ name: string; schema: unknown; required: boolean }>;
   minLength?: number;
 }): OAProp {
   switch (schema.kind) {
     case "enum":
-      return { type: "string", enum: schema.enumValues };
+      return (schema.enumValues ?? []).every((v) => typeof v === "string")
+        ? { type: "string", enum: schema.enumValues }
+        : { enum: schema.enumValues };
     case "array":
       return { type: "array", items: irNodeToOA(schema.items as never) };
     case "object": {
       const properties: Record<string, OAProp> = {};
       for (const p of schema.properties ?? []) properties[p.name] = irNodeToOA(p.schema as never);
-      return { type: "object", properties };
+      const required = (schema.properties ?? []).filter((p) => p.required).map((p) => p.name);
+      return required.length > 0 ? { type: "object", properties, required } : { type: "object", properties };
     }
     case "integer":
       return { type: "integer" };

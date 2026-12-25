@@ -136,7 +136,14 @@ async function evalResult() {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://localhost:${PORT}`);
+  } catch {
+    // A path such as `//` is not a valid URL. An uncaught throw here would stop the whole server.
+    sendJson(res, 400, { ok: false, error: "bad request path" });
+    return;
+  }
   const path = url.pathname;
 
   // Read-only API surface only. No POST/PATCH/PUT routes exist (Q5 — read-mostly cockpit).

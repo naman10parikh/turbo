@@ -25,6 +25,23 @@ export async function runCheck(opts: CheckOptions): Promise<void> {
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
   });
 
+  // No pin parsed at all = the matrix is missing/unreadable. Nothing was checked, so never report green.
+  if (result.findings.every((f) => f.pinned === null)) {
+    const error = `no version pins found in ${matrixPath}`;
+    logRun({
+      command: "check",
+      model: "deterministic",
+      duration_ms: Date.now() - start,
+      cost: 0,
+      outcome: "error",
+      ts: new Date().toISOString(),
+      detail: error,
+    });
+    if (opts.json) emitJson({ ok: false, error, online: result.online, findings: result.findings });
+    fail(`turbo check: ${error}`);
+    return;
+  }
+
   const stale = result.findings.filter((f) => f.status === "stale" || f.status === "vulnerable");
 
   logRun({
