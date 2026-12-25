@@ -18,6 +18,51 @@ function isCode(path: string): boolean {
   return /\.(ts|tsx|js|mjs|cjs)$/.test(path) && !/\.d\.ts$/.test(path);
 }
 
+/** Blank out comments, strings and regex literals, keeping length + newlines (offsets stay valid). */
+function maskText(text: string): string {
+  return text.replace(
+    /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=[(,=:]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g,
+    (m: string, comment?: string) => m.replace(/[^\n]/g, comment ? " " : "_"),
+  );
+}
+
+/** Count the arguments of the call whose `(` is at `open` (in masked text; a trailing comma is not one). */
+function countArgs(masked: string, open: number): number {
+  let depth = 0;
+  let args = 0;
+  let fresh = true;
+  for (let i = open; i < masked.length; i++) {
+    const ch = masked.charAt(i);
+    if (")]}".includes(ch)) {
+      depth--;
+      if (depth === 0) return args;
+      continue;
+    }
+    if (depth === 1 && ch === ",") {
+      fresh = true;
+      continue;
+    }
+    if (depth === 1 && fresh && /\S/.test(ch)) {
+      args++;
+      fresh = false;
+    }
+    if ("([{".includes(ch)) depth++;
+  }
+  return args;
+}
+
+/** End offset of the statement holding the `(` at `open`; a next line starting with `.` continues it. */
+function statementEnd(masked: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < masked.length; i++) {
+    const ch = masked.charAt(i);
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    else if (depth === 0 && (ch === ";" || (ch === "\n" && !/^\s*\./.test(masked.slice(i))))) return i;
+  }
+  return masked.length;
+}
+
 /** Heuristic: a line that is at module scope (no leading indentation → top level). */
 function isModuleScope(line: string): boolean {
   return /^[A-Za-z]/.test(line) || /^(export|const|let|var)\b/.test(line.trimStart()) === false
@@ -76,7 +121,7 @@ const p04: Detector = {
     const findings: Finding[] = [];
     for (const file of files) {
       if (!isCode(file.path)) continue;
-      const text = file.text;
+      const masked = maskText(file.text);
       // Flag a schema that carries .default() AND is .partial()'d in the same expression chain
       // (the exact symptom: a defaulted schema being partial'd to validate PATCH).
       eachLine(file, (line, num) => {
@@ -92,12 +137,15 @@ const p04: Detector = {
         }
       });
       // Cross-line: a const that both has .default() and is referenced by a *.partial() PATCH schema.
-      const defaultedConst = /const\s+(\w*[Cc]reate\w*)\s*=\s*z\.object\([\s\S]*?\.default\(/.exec(text);
-      if (defaultedConst) {
-        const createName = defaultedConst[1];
-        const partialReuse = new RegExp(`${createName}\\.partial\\(\\)`);
-        if (partialReuse.test(text)) {
-          const idx = text.slice(0, text.search(partialReuse)).split("\n").length;
+      // Check EVERY create-schema in the file, each against its own statement only.
+      for (const m of masked.matchAll(/const\s+(\w*[Cc]reate\w*)\s*=\s*z\.object\(/g)) {
+        const start = m.index ?? 0;
+        const body = masked.slice(start, statementEnd(masked, start + m[0].length - 1));
+        if (!/\.default\(/.test(body)) continue;
+        const createName = m[1];
+        const partialReuse = new RegExp(`\\b${createName}\\.partial\\(\\)`);
+        if (partialReuse.test(masked)) {
+          const idx = masked.slice(0, masked.search(partialReuse)).split("\n").length;
           findings.push({
             pitfall: "P-04",
             file: file.path,
@@ -166,13 +214,16 @@ const p10p11: Detector = {
             "streaming route without `X-Accel-Buffering: no` — tokens batch behind nginx and arrive as one dump.",
         });
       }
-      // 3rd-arg error handler: streamSSE(c, cb, onError) — flag a 2-arg call.
-      const twoArg = /streamSSE\s*\(\s*[^,]+,\s*[^,)]+\)/.test(text) && !/streamSSE\s*\([^)]*,[^)]*,[^)]*\)/.test(text);
-      if (twoArg) {
+      // 3rd-arg error handler: streamSSE(c, cb, onError) — flag EVERY 2-arg call (a guarded route in
+      // the same file must not mask an unguarded one).
+      const masked = maskText(text);
+      for (const call of masked.matchAll(/\bstreamSSE\s*\(/g)) {
+        const at = call.index ?? 0;
+        if (countArgs(masked, at + call[0].length - 1) !== 2) continue;
         findings.push({
           pitfall: "P-11",
           file: file.path,
-          line: text.slice(0, text.search(/streamSSE/)).split("\n").length,
+          line: masked.slice(0, at).split("\n").length,
           severity: "high",
           message:
             "`streamSSE` without the 3rd-arg error handler — an in-stream throw is NOT caught by app.onError (headers already sent); write an `event: error` frame and close.",

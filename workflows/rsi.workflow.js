@@ -120,7 +120,9 @@ async function main() {
         evalDetail = `eval reported failure: ${JSON.stringify(body).slice(0, 160)}`;
       }
     } catch {
-      evalDetail = `turbo eval output: ${r.out.slice(0, 160)}`;
+      // Only a body with `stub: true` is "pending". Unreadable output means the eval crashed or went red.
+      evalStatus = "error";
+      evalDetail = `turbo eval output unreadable: ${r.out.slice(0, 160)}`;
     }
     logStep("run-eval-pyramid", "turbo eval", evalStatus, evalDetail);
   }

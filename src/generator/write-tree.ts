@@ -29,8 +29,13 @@ function overwriteSafety(dir: string): { safe: true } | { safe: false; reason: s
   let entries: string[];
   try {
     entries = readdirSync(dir);
-  } catch {
-    return { safe: true }; // absent / unreadable-as-dir → the rmSync+mkdir below handles it
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { safe: true }; // absent → nothing to lose
+    // A file, or a directory we cannot list: the rmSync below would still delete it, so refuse.
+    return {
+      safe: false,
+      reason: `refusing to overwrite a path that is not a readable directory: ${dir} (pass --force to overwrite)`,
+    };
   }
   if (entries.length === 0) return { safe: true }; // empty dir is fine to claim
 
@@ -77,10 +82,8 @@ export function writeTree(
 
   const tmpDir = `${finalDir}.tmp-${process.pid}`;
   try {
-    // Clean any stale destination/temp from a prior aborted run. `finalDir` is only removed here
-    // AFTER the safety gate above has cleared it (or `force` was passed).
+    // Clean any stale temp from a prior aborted run.
     rmSync(tmpDir, { recursive: true, force: true });
-    rmSync(finalDir, { recursive: true, force: true });
     mkdirSync(tmpDir, { recursive: true });
 
     for (const [rel, contents] of files) {
@@ -89,6 +92,9 @@ export function writeTree(
       writeFileSync(dest, contents, "utf8");
     }
 
+    // `finalDir` is only removed AFTER the safety gate above has cleared it (or `force` was passed)
+    // AND the new tree is fully written, so a failed write leaves the previous tree in place.
+    rmSync(finalDir, { recursive: true, force: true });
     // Atomic flip: the tree only "exists" at finalDir once fully written.
     renameSync(tmpDir, finalDir);
     return ok(finalDir);
