@@ -1,6 +1,6 @@
 # turbo — LEARNINGS (append-only)
 
-Every error → root cause → rule. Auto-compressed when >500 lines (memory-compress.sh).
+Every error → root cause → rule. When this file passes 500 lines, move the oldest entries to `memory/archive/`.
 
 ## 2026-10-19 — the contract said what the schema could not read
 **What broke:** Darwin's conformance check rejected `dsip.json` outright: `selection: "eval-gated"` is not a DSIP value, and the snapback granularity `component, repo` is outside the schema, so the contract graded L0 although the loop ran green every week.

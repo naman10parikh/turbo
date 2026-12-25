@@ -16,7 +16,7 @@ npx -y -p github:naman10parikh/turbo turbo-mcp             # the MCP server (std
 claude mcp add --transport stdio turbo -- npx -y -p github:naman10parikh/turbo turbo-mcp
 ```
 
-In Claude Code, `/plugin install turbo --marketplace naman10parikh/turbo` brings the 5 skills, the two personas,
+In Claude Code, `/plugin marketplace add naman10parikh/turbo` and then `/plugin install turbo@turbo` brings the 5 skills, the two personas,
 the two law gates (the `tsc --noEmit` commit gate and the `new Map()`/PATCH write gate) and the MCP server.
 
 ## What turbo does
@@ -34,18 +34,26 @@ route, a dedicated no-default PATCH schema, `/openapi.json` + Scalar, `/health`,
 
 | Command | What it does |
 |---|---|
-| `turbo api --spec <openapi> [--out <dir>] [--runtime node\|workers] [--json]` | **The acceptance test.** OpenAPI → typed Hono service (Zod boundaries, typed routes chained to one `AppType`, `/openapi.json`+Scalar, `/health`, Pino, `hcWithType`), contract tests green. |
+| `turbo api --spec <openapi> [--out <dir>] [--runtime node] [--force] [--json]` | **The acceptance test.** OpenAPI → typed Hono service (Zod boundaries, typed routes chained to one `AppType`, `/openapi.json`+Scalar, `/health`, Pino, `hcWithType`), contract tests green. |
 | `turbo scaffold [--name <n>] [--out <dir>]` | Stand up a blank law-compliant Hono service from the `w3cj/hono-open-api-starter` baseline, deps bumped to current pins. |
-| `turbo audit <dir> [--json]` | Run the 16-pitfall audit (`brain/KNOWN-PITFALLS.md`) over a service — `new Map()`/Fluid race (P-02), PATCH `.default()` (P-04), missing `tsc --noEmit` (P-09), SSE traps (P-10/P-11), RPC-type loss (P-03), CORS+credentials (S-11). Findings keyed by P-ID. |
+| `turbo audit <dir> [--json]` | Run six detectors (not all 16 pitfalls in `brain/KNOWN-PITFALLS.md`) over a service — `new Map()`/Fluid race (P-02), PATCH `.default()` (P-04), missing `tsc --noEmit` (P-09), SSE traps (P-10/P-11), RPC-type loss (P-03), CORS+credentials (S-11). Findings keyed by P-ID. |
 | `turbo check [--json]` | Version-drift oracle: `npm view <pkg> version` vs `brain/TOOL-MATRIX.md` pins; flags EOL runtimes (Node 20) + the Hono security floor (<4.12.16 = vulnerable). Offline-safe. |
-| `turbo contract <dir> [--diff <old-spec>]` | Contract-test the service: responses parse vs `/openapi.json`; `oasdiff` gate vs a prior spec; RPC `typeof app` compile check. |
-| `turbo stream-doctor <file>` | Audit a streaming route for the SSE traps: missing 3rd-arg error handler, missing `X-Accel-Buffering:no`, no `while(!stream.aborted)`. |
-| `turbo migrate-plan <dir> --to <fastify\|hono>` | Emit a Strangler-Fig migration plan (wrap-then-strangle, dependency-audit first, rollback per step). Never big-bang. |
+| `turbo contract <dir> [--json]` | **Not built yet:** it reports a stub and exits 2. In a service turbo generated, run `npm install && npm run contract` instead. That test checks that `/health`, `/openapi.json` and each GET route without path parameters answer with JSON. It does not check bodies against the schema. |
+| `turbo stream-doctor <file>` | Audit a streaming route for two SSE traps: missing 3rd-arg error handler (P-11) and missing `X-Accel-Buffering:no` (P-10). It does not check for a `while(!stream.aborted)` loop. |
+| `turbo migrate-plan <dir> --to <fastify\|hono>` | **Not built yet:** it reports a stub and exits 2. For the method (wrap, then strangle; never big-bang), run `turbo explain S-07`. |
 | `turbo brain <query>` | BM25 ranked search over `brain/` (the Memory layer) — pitfalls/scenarios/opinions. |
 | `turbo explain <P-id\|S-id\|O-id>` | Print the pitfall/scenario/opinion by ID with detection + fix. |
 | `turbo eval [--level 1\|2\|3]` | Run the eval pyramid (G1–G13). |
 
 `turbo --version` and `turbo --help` work. Exit 0 on success, non-zero on error.
+
+**Exit 0 does not mean clean.** Read the JSON body:
+
+- `turbo audit` exits 1 for a critical finding, or when the path is missing or is not a directory. High and medium findings still exit 0, so read `findings`.
+- `turbo stream-doctor` exits 0 even when it finds traps, so read `traps`. It also reports P-11 on a correct call with an inline callback, such as `streamSSE(c, async (stream) => { ... }, onError)`. Check for the third argument yourself.
+- `turbo check --json` exits 0 with stale pins, so read `stale`. Without `--json` it exits 1.
+- `turbo audit` misses `const cache = new Map()` at the top of a file. It flags only `let` and `var`. Search for the `const` form yourself.
+- `turbo api --runtime workers` is rejected. Only `node` is built.
 
 ## The MCP server (turbo's OWN — 8 tools)
 
@@ -58,13 +66,13 @@ the gated CLI behavior). A hosted **`@hono/mcp` Streamable-HTTP** variant is pla
 
 | Tool | Maps to | Arg sketch |
 |---|---|---|
-| `scaffold_service` | `turbo scaffold` | `{ name?, runtime?: "node"\|"workers", out? }` |
+| `scaffold_service` | `turbo scaffold` | `{ name?, runtime?: "node", out? }` |
 | `gen_from_openapi` | `turbo api` | `{ spec, runtime?, out? }` |
 | `audit_service` | `turbo audit` | `{ dir }` → `{ findings: [{pitfall, file, line, severity}] }` |
 | `check_versions` | `turbo check` | `{}` → `{ stale, eol }` |
-| `contract_test` | `turbo contract` | `{ dir, oldSpec? }` |
+| `contract_test` | `turbo contract` | `{ dir }`; **not built yet**, always returns `isError: true` with `stub: true` |
 | `stream_doctor` | `turbo stream-doctor` | `{ file }` |
-| `explain_pitfall` | `turbo explain` | `{ id }` → `{ detection, fix, source }` |
+| `explain_pitfall` | `turbo explain` | `{ id }` → `{ ok, id, file, heading, body }`; the detection and fix are text inside `body` |
 | `search_brain` | `turbo brain` | `{ query }` → ranked hits |
 
 No live keys in `.mcp.json` or `.mcp.dev.json` — env refs only, asserted by `node scripts/check-mcp-env-refs.mjs`
@@ -79,7 +87,7 @@ No live keys in `.mcp.json` or `.mcp.dev.json` — env refs only, asserted by `n
 - **`contract-reviewer`** (`.claude/agents/contract-reviewer.md`) — OpenAPI/RPC-type drift (S-09), versioning
   theater + the missing diff-gate (S-06), JSON round-trip type lies like Date→string (S-12).
 
-Both declare an explicit `model: opus` (no bare-default model routing).
+Both declare `model: opus`, which is an alias and not a model ID. Leave that line as it is.
 
 ## Skills (5 — `skills/*/SKILL.md`, each calls a real `turbo` verb)
 
@@ -113,9 +121,26 @@ Both declare an explicit `model: opus` (no bare-default model routing).
 turbo is a **server** employee, not a web-operator. It scaffolds and audits services; it does not drive a
 browser. The "if it touches the web, wire a browser tool" clause of the harness checklist does not bind turbo.
 
+## Work on turbo itself
+
+Use Node 22.12 or later, and pnpm. Run everything from the repository root:
+
+```bash
+pnpm install && pnpm build      # compiles src/ to dist/
+pnpm typecheck                  # tsc --noEmit
+pnpm test                       # every *.smoke.mjs in src/ and eval/, then eval level 1
+node dist/cli/index.js eval     # all 13 golden tasks; runs npm install, so it needs the network
+```
+
+- The tests, the evals and the local MCP server run `dist/`, not `src/`. Build again after every change in `src/`.
+- `pnpm test:vitest` is not the test run. This repo has no vitest tests.
+- In Claude Code, a hook blocks `git commit` when `tsc --noEmit` fails.
+- Done means `pnpm typecheck` and `pnpm test` pass. If you changed the generator, a detector, an eval or `brain/`, the full eval must pass too.
+- If you changed `web/` (the cockpit), `TURBO_GLOBAL_NM="$(npm root -g)" bash tests/e2e/run.sh` must pass too. It needs Playwright and its Chromium installed globally (`.github/workflows/acceptance.yml` has the commands). That CI job does not block a merge, so run it here.
+
 ## Where to look next
 
 - `identity/SOUL.md` — the persona (Identity → Personality → Boundaries).
 - `brain/MOC - turbo.md` — the brain index (the six expertise artifacts).
 - `llms.txt` — the agent-readable map of every surface + the P-/S-/O- ID index.
-- `CLAUDE.md` — the Claude Code operating doc for this repo (the voice + the law + the cluster order).
+- `CLAUDE.md` — the Claude Code operating doc for this repo (the voice, the law and the commit convention).

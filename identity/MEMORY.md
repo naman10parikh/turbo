@@ -1,7 +1,7 @@
 # turbo — Memory (identity-format bootstrap)
 
 > The agent-file-format `MEMORY.md` (SOUL/BRAND/MEMORY/HEARTBEAT quad). The **canonical, gated** memory
-> bootstrap that the `.mcp.json` memory MCP loads and the `wc -w` gate measures is **`memory/MEMORY.md`** —
+> bootstrap that the `wc -w` gate measures is **`memory/MEMORY.md`** —
 > read that one for the full gist. This identity-format file is the short pointer.
 
 ## Bootstrap (loaded every cycle)

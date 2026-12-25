@@ -23,7 +23,7 @@ Invoke when the user (or a coding agent) asks to:
    ```bash
    turbo stream-doctor <route-file>
    ```
-   It flags the SSE traps: missing 3rd-arg error handler, missing `X-Accel-Buffering: no`, no `while (!stream.aborted)` loop, and re-read body. Expect it to report **P-10 and P-11** on a naive route.
+   It flags two SSE traps: missing 3rd-arg error handler (P-11) and missing `X-Accel-Buffering: no` (P-10). It does not check for a `while (!stream.aborted)` loop or a re-read body (P-12); check those by hand. It exits 0 even when it finds traps, so read the output. Expect it to report **P-10 and P-11** on a naive route.
 3. **Fix P-10 (nginx buffering — the #1 SSE prod issue):** set the headers so the proxy stops buffering:
    ```
    X-Accel-Buffering: no

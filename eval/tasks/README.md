@@ -18,6 +18,12 @@
 **G1, G3, G4, G5, G7, G13** — the 🔴/🟠 correctness gates + the acceptance path. Each runs k≥3 trials in
 CI; a single trial is not evidence. The L3 trajectory plans (G11/G12) are graded but **non-blocking**.
 
+## What these tasks do not test
+
+- No task runs a model.
+- G2, G6, G9, G11 and G12 only check that `turbo brain` ranks the right note and `turbo explain` prints it.
+- G7 is the only task that gives a detector a broken sample. The other detectors run only on turbo's own clean output, so one that stops firing still passes. When you change a detector, also run it on a small broken file.
+
 ## The objective-gate rule
 
 No self-grading. Every task's `verify` is a deterministic check (an assertion, a parse, a boot+request),

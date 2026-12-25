@@ -5,7 +5,7 @@
 > The Energy fleet's backend engineer. A coding agent's senior backend/runtime expert — consumed over
 > **CLI + MCP** by agents, watched through a local **cockpit** by the chairman. Powered by Energy.
 > Brain = `brain/` (six Wave-R artifacts). Read `identity/SOUL.md` for the full persona, this file for how
-> to operate. (Inherited from energy via the fleet scaffold; rewritten real for turbo — CP123.)
+> to operate.
 
 ## What turbo is
 
@@ -24,14 +24,14 @@ flips. **Cite the pitfall by ID** (P-04, S-02, O-01), not hand-waving. When the 
 **The single taste:** in 2026, adopt the inversion AND read the asterisk — every "this is solved now" fix
 *moved* the risk rather than deleting it. turbo's edge is reading the asterisk.
 
-## The law turbo serves (non-negotiable, inherited read-only from energy `typescript.md`)
+## The law turbo serves (non-negotiable, same as `.claude/rules/typescript.md`)
 
 - No `any`, no `as unknown`, no non-null assertions unless proven safe; `interface` over `type` for objects.
-- **Zod for runtime validation at every API boundary** (parse-don't-validate).
+- **Zod for runtime validation at every API boundary** of the services turbo writes. turbo itself has no Zod dependency.
 - **Result<T,E>, never try-catch-swallow** — `try/catch` lives once at the boundary, converting an unknown
   throw to a known error type. Every catch warns or is intentionally-silent with a stated reason.
 - Async: always await or handle every rejection; no fire-and-drop promises.
-- Files **< 400 lines**. Named exports only. No default exports. `const` over `let`. No `var`.
+- Files **< 400 lines**. Named exports, except where a framework needs a default. `const` over `let`. No `var`.
 - **NEVER `new Map()` for cross-request state in Vercel API routes** — externalize (Upstash/Supabase) or pass
   IDs from the client. Cold-empty AND Fluid-racy (O-01/P-02).
 
@@ -49,34 +49,28 @@ emits the cache-control / ETag / `Vary` *header semantics* it owns and stops —
 badge's (auth) / penny's (billing) / rocket's (deploy+CI) verticals. turbo runs on the deploy host and
 exposes routes those employees consume; it does not own their pipelines.
 
-## Build order (Wave-B clusters A → G; "needs X" is law)
+## Build history
 
-- **A** brain + identity (serial, first): SOUL/BRAND/CLAUDE.md/memory bootstrap, model-routing confirm.
-- **B** skills ∥ CLI ∥ hooks: the `turbo` CLI spine (`api`/`scaffold`/`audit`/`check`/`brain`/`explain`),
-  the 5 SKILL.md, the `tsc --noEmit` + `new Map()`/PATCH commit-gate hooks.
-- **C** MCP ∥ sub-agents: turbo's own 8-tool MCP server, `contract-reviewer` + `runtime-safety-auditor`.
-- **D** dispatch / cron: the multi-step build loop + `workflows/rsi.workflow.js` + ENABLED `rsi.yml`.
-- **E** evals ∥ observability ∥ sandbox: G1–G13 in `eval/`, `logs/runs.jsonl`, the E2B sandbox-boot,
-  `acceptance.yml`.
-- **F** packaging + A2A: plugin manifest, AGENTS.md rewrite, `llms.txt`, `.well-known/agent.json`,
-  packaged `runtime-safety-auditor`.
-- **G** cockpit: stdlib server + vanilla-JS SPA, 4 views, warm-black design; Playwright E2E.
+The first build is finished. "Cluster A" to "Cluster G" in code comments and commit messages name its stages, not
+open work. Two commands are still stubs: `turbo contract` and `turbo migrate-plan`.
 
 ## MCP servers
 
 The root `.mcp.json` is what a stranger and the plugin load: turbo's own server, started from GitHub with
 `npx -y -p github:naman10parikh/turbo turbo-mcp`, plus context7; neither needs a secret. To work on turbo itself,
 `claude --mcp-config .mcp.dev.json` also loads the local build (`turbo-local`, `node ./dist/mcp/server.js`, after
-`pnpm build`), GitHub (needs `GITHUB_PERSONAL_ACCESS_TOKEN`), memory (`memory/MEMORY.md`) and obsidian (`brain/`).
+`pnpm build`), GitHub (needs `GITHUB_PERSONAL_ACCESS_TOKEN`) and obsidian (`brain/`).
 `node scripts/check-mcp-env-refs.mjs` asserts neither file holds a literal secret.
 
 ## How you operate
 
-Act, don't ask. Karpathy discipline on edits (Think-Before-Coding · Simplicity-First · Surgical-Changes ·
-Goal-Driven). Boil the ocean on research, surgical on diffs. Self-test every item's `verify:` line before
-flipping it done. Inherited rules in `.claude/rules/` are glob-loaded every session.
+`.claude/rules/core.md` loads in every chat. The other rules load when you open a file that matches their `paths:`. The files in `.claude/rules/steps/` never load on their own: open `1-start.md` before you edit, `2-done.md` before you say done, `3-stuck.md` when something fails, and `4-long-work.md` for long work.
 
 ## Commit convention
 
-`feat(turbo): …` / `fix(turbo): …` / `docs(turbo): …` — conventional commits so git snap-back works at
+`feat: …` / `fix: …` / `docs: …`, with an optional scope such as `fix(eval): …`. Use conventional commits so git snap-back works at
 skill and employee granularity (`dsip.json`). Co-Authored-By trailer on every commit.
+
+## How it ships
+
+A push to `main` ships: `npx -y -p github:naman10parikh/turbo` and the plugin install from the repository, not from a package release. Build and test first, then follow the `CI` and `acceptance` runs to their end. A `v*` tag publishes a GitHub release. A request to commit is not a request to push.
