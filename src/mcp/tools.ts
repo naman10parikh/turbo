@@ -204,9 +204,10 @@ export const TURBO_TOOLS: readonly TurboTool[] = [
     buildArgv: (args) => {
       const query = str(args.query);
       if (!query) throw new Error("search_brain requires a `query`");
-      const argv = ["brain", query];
+      const argv = ["brain"];
       const limit = typeof args.limit === "number" ? args.limit : undefined;
       if (limit && Number.isFinite(limit)) argv.push("--limit", String(Math.trunc(limit)));
+      argv.push("--", query); // after `--`, a query such as "--noEmit" is text, not an option
       return argv;
     },
   },

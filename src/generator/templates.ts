@@ -107,9 +107,9 @@ ${ir.operations
   .filter((op) => op.method === "get" && !op.pathParams.length)
   .map(
     (op) => `
-  it("GET ${op.rawPath} responds 200 with a conformant body", async () => {
+  it("GET ${op.rawPath} responds ${op.responseStatus} with a conformant body", async () => {
     const res = await server.request("${op.honoPath}");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(${op.responseStatus});
     // Runtime conformance: a real response is JSON-parseable (the contract holds).
     const body = await res.json();
     expect(body).toBeDefined();
@@ -140,8 +140,9 @@ export function packageJsonSource(serviceName: string): string {
       // The sources import `.js` names that exist only after a build, so start runs the built entry.
       prestart: "npm run build",
       start: "node dist/src/main.js",
-      test: "vitest run",
-      contract: "vitest run",
+      // vitest 4 no longer skips dist/, where the build puts a compiled (soon stale) copy of the test.
+      test: 'vitest run --exclude "**/dist/**"',
+      contract: 'vitest run --exclude "**/dist/**"',
     },
     dependencies: {
       hono: "^4.12.25",
@@ -194,7 +195,7 @@ export function gitignoreSource(): string {
 // --- internal: build the OpenAPI doc that the service publishes (from the IR) -----------------
 
 interface OAProp {
-  type?: string;
+  type?: string | string[];
   enum?: readonly IREnumValue[];
   items?: OAProp;
   properties?: Record<string, OAProp>;
@@ -207,8 +208,14 @@ function irNodeToOA(schema: {
   enumValues?: readonly IREnumValue[];
   items?: unknown;
   properties?: ReadonlyArray<{ name: string; schema: unknown; required: boolean }>;
+  nullable?: boolean;
   minLength?: number;
 }): OAProp {
+  if (schema.nullable) {
+    // The published document is 3.1, where null is one of the types.
+    const base = irNodeToOA({ ...schema, nullable: false });
+    return base.type ? { ...base, type: [base.type, "null"].flat() } : base;
+  }
   switch (schema.kind) {
     case "enum":
       return (schema.enumValues ?? []).every((v) => typeof v === "string")

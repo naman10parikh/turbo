@@ -47,14 +47,23 @@ export function turbo(args: string[], cwd?: string): Result<string, string> {
 
 /** Run `turbo <argv> --json` and parse the JSON object it printed (first `{`-line onward). */
 export function turboJson(args: string[], cwd?: string): Result<Record<string, unknown>, string> {
-  const r = turbo([...args, "--json"], cwd);
-  if (!r.ok) {
-    // A non-zero exit can still carry parseable JSON on stdout (e.g. audit with critical findings).
-    const parsed = tryParseObject(r.error);
-    return parsed ? ok(parsed) : err(r.error);
+  const r = spawnSync(process.execPath, [cliEntry(), ...args, "--json"], {
+    cwd,
+    encoding: "utf8",
+    env: process.env,
+    maxBuffer: 1024 * 1024 * 32,
+  });
+  if (r.error) return err(`turbo failed to spawn: ${r.error.message}`);
+  // A non-zero exit can still carry parseable JSON on stdout (e.g. audit with critical findings), so
+  // parse the whole stdout, never a shortened error message. A signal kill (null status) is a failure.
+  const parsed = r.status === null ? undefined : tryParseObject(r.stdout);
+  if (!parsed) {
+    return err(
+      `no JSON object in output of: turbo ${args.join(" ")} (exit ${r.status ?? r.signal}): ${r.stderr.trim().slice(0, 400)}`,
+    );
   }
-  const parsed = tryParseObject(r.value);
-  return parsed ? ok(parsed) : err(`no JSON object in output of: turbo ${args.join(" ")}`);
+  // A body with an `error` means the command did not do its work (e.g. directory not found).
+  return typeof parsed.error === "string" ? err(parsed.error) : ok(parsed);
 }
 
 function tryParseObject(text: string): Record<string, unknown> | undefined {
@@ -122,7 +131,9 @@ export function buildContext(opts: BuildContextOptions = {}): Result<EvalContext
   }
 
   const audit = turboJson(["audit", serviceDir], cwd);
-  const auditFindings = audit.ok && Array.isArray(audit.value.findings)
+  // An unreadable audit is not a clean audit: the P-02/P-04 gates read these findings.
+  if (!audit.ok) return err(`turbo audit of the generated tree failed: ${audit.error}`);
+  const auditFindings = Array.isArray(audit.value.findings)
     ? (audit.value.findings as Record<string, unknown>[])
     : [];
 

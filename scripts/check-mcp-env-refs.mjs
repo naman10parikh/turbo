@@ -31,14 +31,23 @@ const REAL_KEY_PREFIX = /(sk-ant-|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|sk_l
 /** A `${VAR}` reference (optionally with surrounding whitespace). */
 const ENV_REF = /^\s*\$\{[^}]+\}\s*$/;
 
+/** A `${VAR:-fallback}` reference: the fallback is a literal in the file, so it is checked like one. */
+const ENV_REF_FALLBACK = /^\s*\$\{[^}]*?:-([^}]*)\}\s*$/;
+
+/** Env names that hold a credential: their value is never a literal, however short. */
+const SECRET_NAME = /(^|_)(API_?KEY|KEY|TOKEN|SECRET|PASSWORD)$/i;
+
 /**
  * A non-secret config literal: a path (starts with ./ ../ / or ~), or a short flag/identifier that
  * obviously isn't a credential. Anything else that is a long opaque literal is treated as suspect.
  */
-function isSafeConfigLiteral(v) {
-  if (ENV_REF.test(v)) return true; // a ref is always safe
+function isSafeConfigLiteral(key, v) {
+  const fallback = ENV_REF_FALLBACK.exec(v);
+  if (fallback) return isSafeConfigLiteral(key, fallback[1]);
+  if (v === "" || ENV_REF.test(v)) return true; // empty, or a ref with no literal in it
   if (/^(\.\/|\.\.\/|\/|~)/.test(v)) return true; // a path
   if (REAL_KEY_PREFIX.test(v)) return false; // a real-key shape is never safe
+  if (SECRET_NAME.test(key)) return false; // a credential slot must be a ${...} ref
   // Short, low-entropy values (flags, ports, booleans, simple identifiers) are config, not secrets.
   if (v.length <= 24 && /^[A-Za-z0-9_.:/-]*$/.test(v)) return true;
   return false; // long opaque literal in an env slot → must be a ${...} ref
@@ -80,7 +89,7 @@ function checkFile(path, label, requireTurbo) {
     if (!env || typeof env !== "object") continue;
     for (const [key, value] of Object.entries(env)) {
       if (typeof value !== "string") continue;
-      if (!isSafeConfigLiteral(value)) {
+      if (!isSafeConfigLiteral(key, value)) {
         violations.push(`${name}.env.${key} is a literal that must be a \${...} ref (looks secret-bearing)`);
       }
     }

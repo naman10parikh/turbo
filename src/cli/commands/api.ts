@@ -7,7 +7,8 @@
  *   - /openapi.json + Scalar, /health, Pino JSON logs (O-13)
  *   - a runnable `contract` script so the acceptance CI's `npm run contract` never misses
  */
-import { basename, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { isErr } from "../../core/result.js";
 import { emitService } from "../../generator/emit-service.js";
 import { parseOpenApi } from "../../generator/parse-openapi.js";
@@ -22,6 +23,13 @@ export interface ApiOptions {
   json: boolean;
   /** Overwrite a non-empty, non-turbo-generated --out dir (off by default — containment). */
   force?: boolean;
+}
+
+/** Is the spec inside the output dir? writeTree replaces that dir whole, so the spec would be deleted. */
+function specInsideOut(specPath: string, outDir: string): boolean {
+  if (!existsSync(specPath) || !existsSync(outDir)) return false;
+  const rel = relative(realpathSync(outDir), realpathSync(specPath));
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 export async function runApi(opts: ApiOptions): Promise<void> {
@@ -47,6 +55,22 @@ export async function runApi(opts: ApiOptions): Promise<void> {
       detail: "rejected --runtime workers (unimplemented)",
     });
     if (opts.json) emitJson({ ok: false, error: msg, runtime: "workers", implemented: false });
+    fail(msg);
+    return;
+  }
+
+  if (specInsideOut(specPath, outDir)) {
+    const msg = `turbo api: the spec is inside the output directory, which is replaced on every run: ${specPath}. Move the spec out of ${outDir} first.`;
+    logRun({
+      command: "api",
+      model: "deterministic",
+      duration_ms: Date.now() - start,
+      cost: 0,
+      outcome: "error",
+      ts: new Date().toISOString(),
+      detail: "rejected: spec inside --out",
+    });
+    if (opts.json) emitJson({ ok: false, error: msg });
     fail(msg);
     return;
   }

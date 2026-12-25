@@ -18,12 +18,15 @@ fi
 # the cache once in the background if it's missing or older than the latest source change.
 # Read-only: this runs `turbo eval` (the eval pyramid), never a build/scaffold/audit-of-a-tree.
 # -s, not -f: a warm-up that died leaves an empty file, which must be rebuilt.
-if [ ! -s eval/eval-result.json ]; then
+# "Older" is measured on what the eval really reads: the built CLI, the brain and the fixtures.
+if [ ! -s eval/eval-result.json ] ||
+  [ -n "$(find dist brain eval/fixtures -type f ! -name 'eval-result.*' -newer eval/eval-result.json -print -quit 2>/dev/null)" ]; then
   echo "warming eval cache in the background (eval/eval-result.json)…" >&2
   # Write to a per-start file, then move it: two warm-ups at once must not mix their output.
   tmp="dist/eval-result.$$.json"
   ( node dist/cli/index.js eval --json > "$tmp" 2>/dev/null || true
-    if [ -s "$tmp" ]; then mv -f "$tmp" eval/eval-result.json; else rm -f "$tmp"; fi ) &
+    # A top-level "error" means the setup failed and no task ran: that is not a result to keep.
+    if [ -s "$tmp" ] && ! grep -q '^  "error": ' "$tmp"; then mv -f "$tmp" eval/eval-result.json; else rm -f "$tmp"; fi ) &
 fi
 
 exec node web/server.mjs

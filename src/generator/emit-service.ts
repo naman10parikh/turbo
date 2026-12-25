@@ -83,6 +83,13 @@ function emitRoute(ir: ServiceIR, op: IROperation): string {
   }
   const validatorArgs = validators.length > 0 ? `, ${validators.join(", ")}` : "";
 
+  // 204 and 205 forbid a body: `c.json(body, 204)` throws in the standard Response class.
+  if (op.responseStatus === 204 || op.responseStatus === 205) {
+    const handler = `(c) => c.body(null, ${op.responseStatus})`;
+    lines.push(`  .${honoMethod}(${JSON.stringify(op.honoPath)}${validatorArgs}, ${handler})`);
+    return lines.join("\n");
+  }
+
   // The handler echoes a contract-conformant body parsed through the response schema.
   lines.push(`  .${honoMethod}(${JSON.stringify(op.honoPath)}${validatorArgs}, (c) => {`);
   lines.push(`    const responseSchema = ${respExpr};`);
@@ -157,7 +164,8 @@ export function buildSample(schema: z.ZodTypeAny): unknown {
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodDefault) {
     return buildSample((schema as unknown as { unwrap: () => z.ZodTypeAny }).unwrap());
   }
-  if (typeName.includes("String") || schema instanceof z.ZodString) return "sample";
+  if (schema instanceof z.ZodString) return "sample".padEnd(schema.minLength ?? 0, "e");
+  if (typeName.includes("String")) return "sample";
   if (typeName.includes("Number") || schema instanceof z.ZodNumber) return 0;
   if (typeName.includes("Boolean") || schema instanceof z.ZodBoolean) return false;
   return null;

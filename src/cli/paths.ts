@@ -14,8 +14,10 @@ import { fileURLToPath } from "node:url";
 /** The directory holding turbo's `brain/` corpus. */
 export function brainDir(cwd: string = process.cwd()): string {
   // 1) brain/ under the CWD (inside the turbo repo, or a consumer that vendored it).
+  //    A project's own `brain/` folder does not count: it must hold the matrix and turbo's index
+  //    (sibling harnesses have a TOOL-MATRIX.md too).
   const fromCwd = join(cwd, "brain");
-  if (existsSync(fromCwd)) return fromCwd;
+  if (existsSync(join(fromCwd, "TOOL-MATRIX.md")) && existsSync(join(fromCwd, "MOC - turbo.md"))) return fromCwd;
 
   // 2) Walk up from this compiled module until we find a sibling `brain/` (installed-dep case).
   let dir = dirname(fileURLToPath(import.meta.url));

@@ -42,7 +42,8 @@ interface CliResult {
  */
 function runCli(argv: string[]): Promise<CliResult> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [cliEntry(), ...argv, "--json"], {
+    // `--json` goes right after the subcommand: an argv may hold `--`, and nothing after that is an option.
+    const child = spawn(process.execPath, [cliEntry(), ...argv.slice(0, 1), "--json", ...argv.slice(1)], {
       stdio: ["ignore", "pipe", "pipe"],
       env: process.env,
     });
@@ -55,7 +56,8 @@ function runCli(argv: string[]): Promise<CliResult> {
       stderr += b.toString("utf8");
     });
     child.on("error", (e) => resolve({ stdout, stderr: stderr + String(e), code: 1 }));
-    child.on("close", (code) => resolve({ stdout, stderr, code: code ?? 0 }));
+    // `code` is null when a signal killed the child (e.g. out of memory): a failure, never a pass.
+    child.on("close", (code) => resolve({ stdout, stderr, code: code ?? 1 }));
   });
 }
 

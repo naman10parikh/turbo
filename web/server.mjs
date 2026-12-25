@@ -87,7 +87,7 @@ function runCli(args) {
   return new Promise((resolveP) => {
     execFile(
       process.execPath,
-      [CLI, ...args, "--json"],
+      [CLI, args[0], "--json", "--", ...args.slice(1)], // `--`: a query such as "--noEmit" is text, not an option
       { cwd: REPO, timeout: 15000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
         if (!stdout) {
@@ -167,8 +167,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === "/api/explain") {
     const id = (url.searchParams.get("id") || "").trim();
-    if (!/^[A-Za-z]-?\d{1,3}$/.test(id)) {
-      sendJson(res, 400, { ok: false, error: "id must look like P-04 / S-02 / O-07 / G1" });
+    // A brain hit without a code carries a heading slug (max 40 chars, src/memory/bm25.ts) as its id.
+    // "preamble" is refused: every brain file has one, so it does not name a single section.
+    if (!/^(?!preamble$)[A-Za-z0-9][A-Za-z0-9-]{0,39}$/i.test(id)) {
+      sendJson(res, 400, { ok: false, error: "id must look like P-04 / S-02 / O-07, or be a section id from a brain search" });
       return;
     }
     sendJson(res, 200, await runCli(["explain", id]));

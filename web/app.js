@@ -68,6 +68,7 @@ function mdToHtml(md) {
 
 // ---------- view: brain browser ----------
 let activeBrainFile = null;
+let brainSeq = 0; // the newest brain-panel request; an older reply is dropped
 function renderBrainFileList() {
   const host = $("#brain-files");
   host.innerHTML = "";
@@ -85,7 +86,9 @@ async function loadBrainDoc(file) {
   renderBrainFileList();
   const body = $("#brain-body");
   body.innerHTML = '<div class="empty">loading…</div>';
+  const seq = ++brainSeq;
   const res = await api("/api/brain-doc?file=" + encodeURIComponent(file));
+  if (seq !== brainSeq) return;
   if (!res.ok) { body.innerHTML = `<div class="empty">could not load ${esc(file)}</div>`; return; }
   body.innerHTML = mdToHtml(res.markdown);
 }
@@ -95,7 +98,9 @@ async function searchBrain(q) {
   body.innerHTML = '<div class="empty">searching…</div>';
   activeBrainFile = null;
   renderBrainFileList();
+  const seq = ++brainSeq;
   const res = await api("/api/brain?q=" + encodeURIComponent(q));
+  if (seq !== brainSeq) return;
   if (!res.ok || !res.hits || !res.hits.length) {
     body.innerHTML = `<div class="empty">no hits for “${esc(q)}”.</div>`;
     return;
@@ -109,14 +114,38 @@ async function searchBrain(q) {
       `<span class="hit-file">${esc(h.file)}</span>` +
       `<span class="hit-score">score ${h.score != null ? h.score.toFixed(2) : "—"}</span></div>` +
       `<div class="hit-snippet">${esc(h.snippet || h.heading || "")}</div>`;
-    card.addEventListener("click", () => { if (h.id) askById(h.id); });
+    card.addEventListener("click", () => { if (BRAIN_ID.test(h.id || "")) askById(h.id); else openBrainDoc(h.file); });
     body.appendChild(card);
   }
 }
 
+// Only P-/S-/O- ids can be explained. Any other section has a slug id, so show the hit and link its file.
+const BRAIN_ID = /^[PSO]-\d{1,3}$/;
+function openBrainDoc(file) {
+  activeBrainFile = file; // set first, so the brain view does not load its default doc
+  switchView("brain");
+  loadBrainDoc(file);
+}
+function renderHitInto(host, h) {
+  const card = document.createElement("div");
+  card.className = "answer-card";
+  card.innerHTML = `<div class="a-id">${esc(h.file)}</div><div class="a-body">${esc(h.snippet || h.heading || "")}…</div>` +
+    `<a class="pill" data-file="${esc(h.file)}">open the file</a>`;
+  host.appendChild(card);
+}
+
 // ---------- view: ask the employee ----------
+// Each question gets its own box. A late reply to an older question lands in a box no longer on the page.
+function newAnswerHost() {
+  const outer = $("#ask-answer");
+  outer.innerHTML = "";
+  const host = document.createElement("div");
+  host.className = "ask-answer";
+  outer.appendChild(host);
+  return host;
+}
 async function askQuery(q) {
-  const host = $("#ask-answer");
+  const host = newAnswerHost();
   host.innerHTML = '<div class="answer-card"><div class="a-body muted">asking turbo…</div></div>';
   const res = await api("/api/brain?q=" + encodeURIComponent(q));
   host.innerHTML = "";
@@ -138,13 +167,14 @@ async function askQuery(q) {
   }
   // Show the top hit in full (explain), then list the runners-up.
   const top = res.hits[0];
-  if (top.id) await renderExplainInto(host, top.id);
+  if (BRAIN_ID.test(top.id || "")) await renderExplainInto(host, top.id);
+  else renderHitInto(host, top);
   if (res.hits.length > 1) {
     const more = document.createElement("div");
     more.className = "muted";
     more.style.fontSize = "0.8rem";
     more.innerHTML = "also relevant: " + res.hits.slice(1, 4)
-      .map((h) => `<a class="pill" data-id="${esc(h.id || "")}">${esc(h.id || h.file)}</a>`).join(" ");
+      .map((h) => `<a class="pill" ${BRAIN_ID.test(h.id || "") ? `data-id="${esc(h.id)}"` : `data-file="${esc(h.file)}"`}>${esc(h.id || h.file)}</a>`).join(" ");
     host.appendChild(more);
   }
 }
@@ -164,9 +194,7 @@ async function renderExplainInto(host, id) {
 async function askById(id) {
   switchView("ask");
   $("#ask-q").value = id;
-  const host = $("#ask-answer");
-  host.innerHTML = "";
-  await renderExplainInto(host, id);
+  await renderExplainInto(newAnswerHost(), id);
 }
 
 // ---------- view: run log ----------
@@ -227,12 +255,13 @@ async function loadEvals() {
   }
   const r = res.result;
   meta.innerHTML = `the eval pyramid (green/red, not Likert) · as of <strong>${esc(new Date(res.asOf).toLocaleString())}</strong>`;
-  const allGreen = r.failed === 0;
+  // A setup failure reports 0 failed of 0 tasks. Nothing ran, so it is never green.
+  const allGreen = r.ok === true && r.total > 0 && r.failed === 0;
   summary.innerHTML =
     `<div class="sum-card ${allGreen ? "green" : ""}"><div class="sv">${r.passed}/${r.total}</div><div class="sk">tasks passing</div></div>` +
     `<div class="sum-card amber"><div class="sv">${r.ciBlockingPassed}/${r.ciBlockingTotal}</div><div class="sk">CI-blocking green</div></div>` +
     `<div class="sum-card ${allGreen ? "green" : ""}"><div class="sv">${allGreen ? "PASS" : "RED"}</div><div class="sk">acceptance gate</div></div>`;
-  grid.innerHTML = "";
+  grid.innerHTML = r.error ? `<div class="empty">the eval did not run: ${esc(r.error)}</div>` : "";
   for (const t of (r.tasks || [])) {
     const card = document.createElement("div");
     card.className = "eval-card" + (t.passed ? "" : " fail");
@@ -287,6 +316,8 @@ function init() {
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-id]");
     if (a && a.dataset.id) { e.preventDefault(); askById(a.dataset.id); }
+    const f = e.target.closest("a[data-file]");
+    if (f) { e.preventDefault(); openBrainDoc(f.dataset.file); }
   });
 
   loadBrainDoc("KNOWN-PITFALLS.md");
