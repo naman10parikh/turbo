@@ -135,7 +135,17 @@ async function evalResult() {
   }
 }
 
-const server = createServer(async (req, res) => {
+// A throw while handling one request (a NUL byte in a search, say) answers 500 for that request.
+// Unhandled, it would end the whole process.
+const server = createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    process.stderr.write(`turbo cockpit: request failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    if (res.headersSent) res.destroy();
+    else sendJson(res, 500, { ok: false, error: "request failed" });
+  });
+});
+
+async function handle(req, res) {
   let url;
   try {
     url = new URL(req.url, `http://localhost:${PORT}`);
@@ -216,7 +226,7 @@ const server = createServer(async (req, res) => {
 
   res.writeHead(404, { "content-type": "text/plain" });
   res.end("not found");
-});
+}
 
 server.listen(PORT, "127.0.0.1", () => {
   process.stdout.write(`turbo cockpit on http://127.0.0.1:${PORT}\n`);
