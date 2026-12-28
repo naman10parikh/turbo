@@ -201,7 +201,9 @@ async function handle(req, res) {
     return;
   }
   if (path === "/api/runs") {
-    const limit = Math.min(Number(url.searchParams.get("limit") || 50) || 50, 500);
+    // Below 1 means the default: slice(0, -1) would give back nearly the whole log.
+    const asked = Math.trunc(Number(url.searchParams.get("limit")));
+    const limit = asked >= 1 ? Math.min(asked, 500) : 50;
     sendJson(res, 200, await tailRuns(limit));
     return;
   }

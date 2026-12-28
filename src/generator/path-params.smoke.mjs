@@ -5,9 +5,14 @@
  * Run: node src/generator/path-params.smoke.mjs   (after `pnpm build`)
  */
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { emitService } from "../../dist/generator/emit-service.js";
 import { parseOpenApi } from "../../dist/generator/parse-openapi.js";
 
+const sdkFile = fileURLToPath(new URL("../../node_modules/@modelcontextprotocol/sdk/package.json", import.meta.url));
+const { Hono } = createRequire(realpathSync(sdkFile))("hono"); // the version the MCP SDK brings
 const responses = { 200: { description: "ok" } };
 const parse = (path, item) => parseOpenApi({ openapi: "3.1.0", info: { title: "Paths", version: "1" }, paths: { [path]: item } });
 async function filesFor(path, item = { get: { responses } }) {
@@ -27,6 +32,13 @@ assert.equal(
   await routeFor("/Accounts/{Sid}.json"),
   String.raw`"/Accounts/:Sid{[^\\x2F]+\\.json}", ` + checked("Sid", ".transform((s) => s.slice(0, -5))"),
 );
+
+// Fixed text after a parameter stays text: Hono alone reads `x:delete` as `x` plus anything.
+const app = new Hono();
+for (const verb of ["delete", "archive"]) app.get((await parse(`/items/{id}/x:${verb}`, { get: { responses } })).value.operations[0].honoPath, (c) => c.text(verb));
+for (const verb of ["delete", "archive"]) assert.equal(await (await app.request(`/items/1/x:${verb}`)).text(), verb);
+assert.equal((await app.request("/items/1/xy")).status, 404, "another address reached an operation");
+assert.match(await routeFor("/items/{id}/x:delete"), /"fixed3": z\.literal\("x:delete"\)/);
 
 const shared = { parameters: [{ name: "petId", in: "path", required: true, schema: { type: "string" } }], get: { responses } };
 const published = /openApiDoc = ([\s\S]*?) as const;/.exec((await filesFor("/pets/{petId}", shared)).get("src/openapi.ts"));

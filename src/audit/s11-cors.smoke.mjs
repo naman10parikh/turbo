@@ -19,4 +19,11 @@ const leak = 'app.use("/x/*", cors({ allowHeaders: ["A"], credentials: true, ori
 assert.deepEqual(lines([open, leak].join("\n")), [2], "S-11 missed the leak or named the wrong line");
 assert.deepEqual(lines('app.use(cors({\n  origin: "*",\n  credentials: true,\n}));'), [1], "S-11 missed a multi-line leak");
 
+// Without an origin Hono allows "*". An origin given in any way, or a spread that may hold one, is not that leak.
+assert.deepEqual(lines("app.use(cors({ credentials: true }));"), [1], "S-11 missed the default origin");
+assert.deepEqual(lines("app.use(cors({\n  // origin: allowed,\n  credentials: true,\n}));"), [1], "S-11 took a comment for an origin");
+for (const options of ["{ origin, credentials: true }", '{ "origin": allowed, credentials: true }', "{ ...base, credentials: true }", "{ credentials: false }", "options", ""]) {
+  assert.deepEqual(lines(`app.use(cors(${options}));`), [], `S-11 flagged cors(${options})`);
+}
+
 process.stdout.write("✓ S-11 CORS smoke PASS\n");

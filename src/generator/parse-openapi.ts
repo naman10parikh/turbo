@@ -21,6 +21,7 @@ interface OASchema {
   type?: string | string[];
   nullable?: boolean;
   enum?: IREnumValue[];
+  const?: IREnumValue;
   items?: OASchema;
   properties?: Record<string, OASchema>;
   required?: string[];
@@ -96,16 +97,21 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
   if (!raw || parents.includes(raw)) return { kind: "unknown" };
   const s = mergeAllOf(raw);
   const path = [...parents, raw];
-  if (s.enum && s.enum.length > 0) {
+  const members = s.const !== undefined && Object(s.const) !== s.const ? [s.const] : s.enum; // `const: v` is an enum of one
+  if (members && members.length > 0) {
     // Only a string-typed enum is stringified (unquoted YAML like `enum: [1, 2]`); others keep their type.
-    const enumValues = s.type === "string" ? s.enum.map((v) => (v === null ? v : String(v))) : s.enum;
+    const enumValues = s.type === "string" ? members.map((v) => (v === null ? v : String(v))) : members;
     return { kind: "enum", enumValues };
   }
   // 3.0 says `nullable: true`, 3.1 says `type: [T, "null"]`. An enum lists null among its members instead.
   const types = [s.type ?? []].flat();
   const named = types.filter((t) => t !== "null");
   const orNull = s.nullable || named.length < types.length ? { nullable: true } : {};
-  switch (named.length === 1 ? named[0] : undefined) {
+  if (named.length > 1) {
+    const { nullable: _, ...rest } = s;
+    return { kind: "union", options: named.map((type) => normalizeSchema({ ...rest, type }, path)), ...orNull };
+  }
+  switch (named[0]) {
     case "string": {
       // The spec is not validated, and text here would be written into the service as code.
       const minLength = Number(s.minLength);
@@ -123,7 +129,7 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
       return { kind: "array", ...orNull, items: normalizeSchema(s.items, path) };
     case "object":
     default: {
-      if (s.properties) {
+      if (s.properties && Object.keys(s.properties).length > 0) {
         const requiredSet = new Set(s.required ?? []);
         const properties: IRProperty[] = Object.entries(s.properties).map(([name, propSchema]) => {
           // `name:` with nothing after it is null in YAML: an unchecked field.
@@ -141,7 +147,7 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
         });
         return { kind: "object", properties, ...orNull };
       }
-      return { kind: "unknown" };
+      return named[0] === "object" || s.properties ? { kind: "record", ...orNull } : { kind: "unknown" };
     }
   }
 }
@@ -158,9 +164,21 @@ function honoPathOf(rawPath: string): string {
   const literal = (text = ""): string => text.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
   return rawPath
     .split("/")
-    .map((segment) => {
+    .map((segment, i, all) => {
       const [before, name, after] = splitSegment(segment);
-      if (name === undefined) return segment;
+      if (name === undefined) {
+        // Fixed text that Hono would read as more than text becomes a pattern of its own. In a path with a parameter,
+        // `items:delete` would also match `items:archive`; `*` matches anything; and the text after a pattern goes
+        // into a regex as it stands, so signs such as `(` or `+` would not match themselves.
+        const [prefix, prev, suffix] = splitSegment(all[i - 1] ?? "");
+        const afterPattern = prev !== undefined && (prefix || suffix);
+        const special =
+          segment.startsWith(":") ||
+          segment.includes("*") ||
+          (segment.includes(":") && rawPath.includes("{")) ||
+          (afterPattern && literal(segment) !== segment);
+        return special ? `:fixed${i}{${literal(segment).replaceAll(":", "\\x3A")}}` : segment;
+      }
       return before || after ? `:${name}{${literal(before)}[^\\x2F]+${literal(after)}}` : `:${name}`;
     })
     .join("/");

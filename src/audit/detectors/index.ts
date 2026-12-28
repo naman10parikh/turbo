@@ -117,15 +117,32 @@ const p02: Detector = {
   },
 };
 
+/** Every `name.partial()` in the file that declares `name`, and in the files that import it. */
+function partialReuse(name: string, home: string, code: ReadonlyMap<string, string>): Finding[] {
+  const imported = new RegExp(`\\bimport\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`);
+  return [...code].flatMap(([file, masked]) =>
+    file !== home && !imported.test(masked)
+      ? []
+      : [...masked.matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\.partial\\(\\)`, "g"))].map((m) => ({
+          pitfall: "P-04",
+          file,
+          line: masked.slice(0, m.index).split("\n").length,
+          severity: "critical" as const,
+          message: `schema \`${name}\` (has .default()) is .partial()'d for PATCH — defaults still fire. Build a dedicated no-default PATCH schema.`,
+        })),
+  );
+}
+
 // P-04 🔴 — a create-schema with .default() reused/partial'd for PATCH (data loss).
 const p04: Detector = {
   id: "P-04",
   title: "defaulted create-schema reused for PATCH (Zod .default() data loss)",
   detect(files) {
     const findings: Finding[] = [];
+    const code = new Map(files.filter((f) => isCode(f.path)).map((f) => [f.path, maskText(f.text)]));
     for (const file of files) {
-      if (!isCode(file.path)) continue;
-      const masked = maskText(file.text);
+      const masked = code.get(file.path);
+      if (masked === undefined) continue;
       // Flag a schema that carries .default() AND is .partial()'d in the same expression chain
       // (the exact symptom: a defaulted schema being partial'd to validate PATCH).
       eachLine({ path: file.path, text: masked }, (line, num) => {
@@ -154,8 +171,14 @@ const p04: Detector = {
             if (depth === 0) break;
           } else if (depth === 2 && masked.startsWith(".default(", i)) ownDefault = true;
         }
+        if (!ownDefault) continue;
         const chained = /^\)\s*\.partial\(\)/.exec(masked.slice(i));
-        if (!ownDefault || !chained) continue;
+        if (!chained) {
+          // The same schema made partial under its own name, whatever the name is, here or in a file that imports it.
+          const name = /\bconst\s+(\w+)\s*=\s*$/.exec(masked.slice(Math.max(0, (m.index ?? 0) - 200), m.index))?.[1];
+          if (name) findings.push(...partialReuse(name, file.path, code));
+          continue;
+        }
         const line = masked.slice(0, i + chained[0].length).split("\n").length;
         if (findings.some((f) => f.file === file.path && f.line === line)) continue; // the line check has it
         findings.push({
@@ -174,9 +197,10 @@ const p04: Detector = {
         const body = masked.slice(start, statementEnd(masked, start + m[0].length - 1));
         if (!/\.default\(/.test(body)) continue;
         const createName = m[1];
-        const partialReuse = new RegExp(`\\b${createName}\\.partial\\(\\)`);
-        if (partialReuse.test(masked)) {
-          const idx = masked.slice(0, masked.search(partialReuse)).split("\n").length;
+        const reuse = new RegExp(`\\b${createName}\\.partial\\(\\)`);
+        if (reuse.test(masked)) {
+          const idx = masked.slice(0, masked.search(reuse)).split("\n").length;
+          if (findings.some((f) => f.file === file.path && f.line === idx)) continue; // named above
           findings.push({
             pitfall: "P-04",
             file: file.path,
@@ -316,13 +340,19 @@ const s11: Detector = {
         const wildcard = [...text.slice(at, end).matchAll(/origin\s*:\s*["'`]\*["'`]/g)].some(
           (m) => masked.startsWith("origin", at + (m.index ?? 0)),
         );
-        if (!wildcard || !/credentials\s*:\s*true/.test(masked.slice(at, end))) continue;
+        // No origin at all is the same leak: Hono's default origin is "*". A spread may hold one, so it is not judged.
+        const code = masked.slice(at, end);
+        const quotedOrigin = [...text.slice(at, end).matchAll(/["'`]origin["'`]\s*:/g)].some(
+          (m) => masked.charAt(at + (m.index ?? 0)) === "_",
+        );
+        const byDefault = /^cors\s*\(\s*\{/.test(code) && !/\borigin\b|\.\.\./.test(code) && !quotedOrigin;
+        if (!(wildcard || byDefault) || !/credentials\s*:\s*true/.test(code)) continue;
         findings.push({
           pitfall: "S-11",
           file: file.path,
           line: text.slice(0, at).split("\n").length,
           severity: "critical",
-          message: "CORS `origin: '*'` WITH `credentials: true` — a credentialed wildcard leak. Pin explicit origins.",
+          message: "CORS `origin: '*'` (also the default when no origin is given) WITH `credentials: true` — a credentialed wildcard leak. Pin explicit origins.",
         });
       }
     }
