@@ -54,6 +54,7 @@ route, a dedicated no-default PATCH schema, `/openapi.json` + Scalar, `/health`,
 - `turbo check --json` exits 0 with stale pins, so read `stale`. Without `--json` it exits 1.
 - `turbo audit` misses `const cache = new Map()` at the top of a file. It flags only `let` and `var`. Search for the `const` form yourself.
 - `turbo api --runtime workers` is rejected. Only `node` is built.
+- `turbo api` rejects a spec with two parameters in one path segment, such as `/{base}...{head}`. One parameter beside fixed text, such as `v{version}`, works.
 
 ## The MCP server (turbo's OWN — 8 tools)
 

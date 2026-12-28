@@ -24,7 +24,7 @@ const schema = {
   properties: {
     priority: { type: "integer", enum: [1, 2, 3], default: 1 },
     state: { type: "string", enum: ["open", "done"] },
-    release: { type: "string", enum: [1, 2] },
+    release: { type: "string", enum: [1, 2], default: 1 },
   },
 };
 const parsed = await parseOpenApi({
@@ -45,7 +45,7 @@ const files = emitService(parsed.value, "enums");
 const app = files.get("src/app.ts");
 if (!app.includes('"priority": z.literal([1, 2, 3]).default(1)')) fail("integer enum members must stay numbers");
 if (!app.includes('"state": z.enum(["open", "done"])')) fail("a string enum must stay z.enum");
-if (!app.includes('"release": z.enum(["1", "2"])')) fail("a string-typed enum must stay strings");
+if (!app.includes('"release": z.enum(["1", "2"]).default("1")')) fail("a string-typed enum and its default must stay strings");
 
 const match = /openApiDoc = ([\s\S]*?) as const;/.exec(files.get("src/openapi.ts"));
 if (!match) fail("openApiDoc not found in src/openapi.ts");

@@ -17,14 +17,19 @@ mkdirSync(join(root, "scripts"));
 const script = join(root, "scripts", "check-mcp-env-refs.mjs");
 copyFileSync(join(here, "..", "..", "scripts", "check-mcp-env-refs.mjs"), script);
 
-function exitFor(env) {
-  writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { turbo: { command: "node", env } } }));
+function exitFor(env, headers) {
+  writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { turbo: { command: "node", env, headers } } }));
   return spawnSync(process.execPath, [script], { encoding: "utf8" }).status;
 }
 
 try {
   assert.equal(exitFor({ API_KEY: "a1b2c3d4e5f6a7b8" }), 1, "a short literal key passed");
   assert.equal(exitFor({ API_TOKEN: "${API_TOKEN:-" + "9f8e7d6c".repeat(5) + "}" }), 1, "a secret fallback passed");
+  assert.equal(exitFor({ AWS_SECRET_ACCESS_KEY: "/2aD6DAD0a7bfE+eDebDEcc1" }), 1, "a key that starts like a path passed");
+  assert.equal(exitFor({ PGPASSWORD: "hunter2hunter2" }), 1, "a database password passed");
+  assert.equal(exitFor({}, { Authorization: "Bearer 9f8e7d6c5b4a" }), 1, "a literal token in a header passed");
+  assert.equal(exitFor({}, { Authorization: "Bearer ${X:-9f8e7d6c5b4a}" }), 1, "a token as a header's fallback passed");
+  assert.equal(exitFor({}, { Authorization: "Bearer ${API_TOKEN}" }), 0, "a header that holds a ref failed");
   const clean = { API_KEY: "${API_KEY}", VAULT_PATH: "./brain", MAX_TOKENS: "4096", PORT: "${PORT:-3000}" };
   assert.equal(exitFor(clean), 0, "clean config failed");
 } finally {

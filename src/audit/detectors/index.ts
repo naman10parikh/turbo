@@ -18,10 +18,14 @@ function isCode(path: string): boolean {
   return /\.([cm]?[jt]s|[jt]sx)$/.test(path) && !/\.d\.[cm]?ts$/.test(path);
 }
 
-/** Blank out comments, strings and regex literals, keeping length + newlines (offsets stay valid). */
+/**
+ * Blank out comments, strings and regex literals, keeping length + newlines (offsets stay valid).
+ * A `/` starts a regex after one of these marks or `return`; a missed regex that holds a quote or a backtick
+ * would open a "string" there and hide the code after it from every detector.
+ */
 function maskText(text: string): string {
   return text.replace(
-    /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=[(,=:]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g,
+    /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:[(,=:[{;!&|?>]|\breturn)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g,
     (m: string, comment?: string) => m.replace(/[^\n]/g, comment ? " " : "_"),
   );
 }
@@ -80,7 +84,7 @@ const p02: Detector = {
       if (!isCode(file.path)) continue;
       // Restrict the strongest signal to api-route-shaped files, but a module-scope mutable Map/Set
       // anywhere is the documented smell.
-      eachLine(file, (line, num) => {
+      eachLine({ path: file.path, text: maskText(file.text) }, (line, num) => {
         const trimmed = line.trimStart();
         const indented = line.length - trimmed.length > 0;
         const isTopLevel = !indented && /^(export\s+)?(let|var|const)\b/.test(trimmed);
@@ -308,8 +312,11 @@ const s11: Detector = {
           if ("([{".includes(masked.charAt(end))) depth++;
           else if (")]}".includes(masked.charAt(end))) depth--;
         }
-        const args = text.slice(at, end);
-        if (!/origin\s*:\s*["'`]\*["'`]/.test(args) || !/credentials\s*:\s*true/.test(args)) continue;
+        // Read the `*` in the text, but only where the masked text shows code: a commented-out origin is no leak.
+        const wildcard = [...text.slice(at, end).matchAll(/origin\s*:\s*["'`]\*["'`]/g)].some(
+          (m) => masked.startsWith("origin", at + (m.index ?? 0)),
+        );
+        if (!wildcard || !/credentials\s*:\s*true/.test(masked.slice(at, end))) continue;
         findings.push({
           pitfall: "S-11",
           file: file.path,

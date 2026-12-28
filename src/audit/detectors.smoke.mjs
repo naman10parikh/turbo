@@ -43,4 +43,10 @@ const inlineHandler =
   'app.get("/c", (c) => streamSSE(c, async (stream) => { await go(stream); }, async (e, stream) => { await end(stream); }));';
 assert.deepEqual(lines("P-10/P-11", "P-11", inlineHandler), [], "P-11 flagged a guarded inline route");
 
+// A regex that holds a backtick is not the start of a string: the leak after it must still be named.
+const leak = 'app.use(cors({ origin: "*", credentials: true }));';
+for (const before of ["const f = (s) => /`/.test(s);", "function g(s) { return /`/.test(s); }", "const h = ok && /`/.test(s);"]) {
+  assert.deepEqual(lines("S-11", "S-11", [before, leak, "const t = `x`;"].join("\n")), [2], `S-11 was hidden by: ${before}`);
+}
+
 process.stdout.write("✓ detectors smoke PASS\n");

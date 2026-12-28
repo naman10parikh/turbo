@@ -7,7 +7,7 @@
  *   1. No real-key PREFIX anywhere in the file (sk-ant-, ghp_/gho_, sk_live_, xox[bap]-, AKIA…).
  *      Targeted prefixes only — NOT a brittle `[A-Za-z0-9_]{32,}` heuristic that false-fails on a
  *      legitimate long env-var name / packed module path / base64-ish config default.
- *   2. Every `env` string value (the only secret-bearing slot) is EITHER a `${...}` reference OR a
+ *   2. Every `env` and `headers` string value (the secret-bearing slots) is EITHER a `${...}` reference OR a
  *      manifestly-non-secret config literal (a relative/absolute path or a short flag) — a SECRET
  *      value must always be a `${...}` ref. `command`/`args` are exempt (package names / flags).
  *
@@ -34,20 +34,22 @@ const ENV_REF = /^\s*\$\{[^}]+\}\s*$/;
 /** A `${VAR:-fallback}` reference: the fallback is a literal in the file, so it is checked like one. */
 const ENV_REF_FALLBACK = /^\s*\$\{[^}]*?:-([^}]*)\}\s*$/;
 
-/** Env names that hold a credential: their value is never a literal, however short. */
-const SECRET_NAME = /(^|_)(API_?KEY|KEY|TOKEN|SECRET|PASSWORD)$/i;
+/** Env and header names that hold a credential: their value is never a literal, however short. */
+const SECRET_NAME = /(^|[_-])(API_?KEY|KEY|TOKEN|SECRET|PASS|PAT|AUTHORIZATION)$|PASSW(OR)?D$|PASSPHRASE$|[_-]PWD$/i;
 
 /**
  * A non-secret config literal: a path (starts with ./ ../ / or ~), or a short flag/identifier that
  * obviously isn't a credential. Anything else that is a long opaque literal is treated as suspect.
  */
-function isSafeConfigLiteral(key, v) {
+function isSafeConfigLiteral(key, raw) {
+  const v = raw.replace(/^(Bearer|Basic) (?=\$\{)/i, ""); // the scheme in front of a header's ref is no secret
   const fallback = ENV_REF_FALLBACK.exec(v);
   if (fallback) return isSafeConfigLiteral(key, fallback[1]);
   if (v === "" || ENV_REF.test(v)) return true; // empty, or a ref with no literal in it
-  if (/^(\.\/|\.\.\/|\/|~)/.test(v)) return true; // a path
   if (REAL_KEY_PREFIX.test(v)) return false; // a real-key shape is never safe
-  if (SECRET_NAME.test(key)) return false; // a credential slot must be a ${...} ref
+  // A credential slot must be a ${...} ref. Asked before the path test: one base64 key in 64 starts with "/".
+  if (SECRET_NAME.test(key)) return false;
+  if (/^(\.\/|\.\.\/|\/|~)/.test(v)) return true; // a path
   // Short, low-entropy values (flags, ports, booleans, simple identifiers) are config, not secrets.
   if (v.length <= 24 && /^[A-Za-z0-9_.:/-]*$/.test(v)) return true;
   return false; // long opaque literal in an env slot → must be a ${...} ref
@@ -82,22 +84,22 @@ function checkFile(path, label, requireTurbo) {
   const servers = cfg.mcpServers ?? {};
   if (requireTurbo && !servers.turbo) fail("`.mcp.json` is missing the OWN `turbo` server entry (C14)");
 
-  // 2) Every env string value is a ref or a safe config literal.
+  // 2) Every env and header string value is a ref or a safe config literal.
   const violations = [];
   for (const [name, server] of Object.entries(servers)) {
-    const env = server?.env;
-    if (!env || typeof env !== "object") continue;
-    for (const [key, value] of Object.entries(env)) {
-      if (typeof value !== "string") continue;
-      if (!isSafeConfigLiteral(key, value)) {
-        violations.push(`${name}.env.${key} is a literal that must be a \${...} ref (looks secret-bearing)`);
+    for (const slot of ["env", "headers"]) {
+      for (const [key, value] of Object.entries(server?.[slot] ?? {})) {
+        if (typeof value !== "string") continue;
+        if (!isSafeConfigLiteral(key, value)) {
+          violations.push(`${name}.${slot}.${key} is a literal that must be a \${...} ref (looks secret-bearing)`);
+        }
       }
     }
   }
 
   if (violations.length > 0) {
     for (const v of violations) process.stderr.write(`  - ${v}\n`);
-    fail(`${violations.length} env value(s) in ${label} hardcode a potential secret — use \${...} refs`);
+    fail(`${violations.length} env or header value(s) in ${label} hardcode a potential secret — use \${...} refs`);
   }
   return Object.keys(servers).length;
 }

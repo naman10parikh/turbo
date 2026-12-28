@@ -107,8 +107,8 @@ ${ir.operations
   .filter((op) => op.method === "get" && !op.pathParams.length)
   .map(
     (op) => `
-  it("GET ${op.rawPath} responds ${op.responseStatus} with a conformant body", async () => {
-    const res = await server.request("${op.honoPath}");
+  it(${JSON.stringify(`GET ${op.rawPath} responds ${op.responseStatus} with a conformant body`)}, async () => {
+    const res = await server.request(${JSON.stringify(op.honoPath)});
     expect(res.status).toBe(${op.responseStatus});
     // Runtime conformance: a real response is JSON-parseable (the contract holds).
     const body = await res.json();
