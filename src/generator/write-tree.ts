@@ -9,16 +9,51 @@
  * has to be cleared first. We MUST NOT clear an arbitrary existing directory — that would let
  * `turbo api --out ~/important` delete the user's files with no confirmation. So before clearing,
  * we require the destination to be SAFE to overwrite: it must be absent, empty, or a tree turbo
- * itself generated (its package.json carries `_generatedBy: "turbo"`). Anything else is
+ * itself generated (its package.json carries `_generatedBy: "turbo"`) and nobody has worked in since:
+ * a generated service is a start, and filling in its handlers is the point. Anything else is
  * refused with a typed error unless the caller passes `force`.
  */
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { err, ok, type Result } from "../core/result.js";
 
+/** What an install, a build or turbo's run log puts into a service: never the user's work. */
+const REBUILT = new Set(["node_modules", "dist", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".DS_Store", "logs/runs.jsonl"]);
+
+/** The hash of one file. package.json holds the hashes, so its own leaves them out. */
+function hashOf(rel: string, contents: string): string {
+  const text = rel === "package.json" ? JSON.stringify({ ...JSON.parse(contents), _generatedFiles: undefined }) : contents;
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/** Record in package.json what each file held, so a later run can tell the user's work from its own. */
+export function stampFiles(files: Map<string, string>): void {
+  const pkg = JSON.parse(files.get("package.json") ?? "{}") as Record<string, unknown>;
+  const hashes = Object.fromEntries([...files].map(([rel, contents]) => [rel, hashOf(rel, contents)]));
+  files.set("package.json", JSON.stringify({ ...pkg, _generatedFiles: hashes }, null, 2) + "\n");
+}
+
+/** The first path under `dir` that is not exactly as turbo wrote it. A tree without a record vouches for package.json only. */
+function changedPath(dir: string, recorded: Record<string, unknown> | undefined, under = ""): string | undefined {
+  for (const entry of readdirSync(join(dir, under), { withFileTypes: true })) {
+    const rel = under + entry.name;
+    if (REBUILT.has(rel)) continue;
+    if (entry.isDirectory()) {
+      const inside = rel === ".git" ? rel : changedPath(dir, recorded, `${rel}/`);
+      if (inside) return inside;
+    } else if (!entry.isFile()) {
+      return rel;
+    } else if (recorded ? recorded[rel] !== hashOf(rel, readFileSync(join(dir, rel), "utf8")) : rel !== "package.json") {
+      return rel;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Is `dir` safe to overwrite without `force`? Safe = absent, empty, or a previously turbo-generated
- * tree. A directory with foreign files is NOT safe. The only signal is the self-identifying
+ * tree that is still as turbo wrote it. A directory with foreign files is NOT safe. The only signal is the self-identifying
  * `_generatedBy:"turbo"` field in the top-level package.json (set by packageJsonSource). A marker
  * comment in one `.ts` file proves nothing: a user may have copied that file into their own folder.
  */
@@ -39,9 +74,16 @@ function overwriteSafety(dir: string): { safe: true } | { safe: false; reason: s
   // Primary: a turbo-generated tree's package.json carries `_generatedBy: "turbo"`.
   try {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
-    if (pkg._generatedBy === "turbo") return { safe: true };
+    if (pkg._generatedBy === "turbo") {
+      const changed = changedPath(dir, pkg._generatedFiles as Record<string, unknown> | undefined);
+      if (changed === undefined) return { safe: true };
+      return {
+        safe: false,
+        reason: `refusing to overwrite ${dir}: ${changed} was added or changed after turbo wrote the folder, and would be deleted. Use another --out, or pass --force to delete it`,
+      };
+    }
   } catch {
-    // no/unparseable package.json — not provably turbo's, so refuse below
+    // no/unparseable package.json, or a file that cannot be read — not provably turbo's, so refuse below
   }
 
   return {

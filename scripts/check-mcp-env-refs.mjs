@@ -9,7 +9,9 @@
  *      legitimate long env-var name / packed module path / base64-ish config default.
  *   2. Every `env` and `headers` string value (the secret-bearing slots) is EITHER a `${...}` reference OR a
  *      manifestly-non-secret config literal (a relative/absolute path or a short flag) — a SECRET
- *      value must always be a `${...}` ref. `command`/`args` are exempt (package names / flags).
+ *      value must always be a `${...}` ref.
+ *   3. `args` and `url` are mostly package names, flags and addresses, so only a value that a credential's
+ *      name introduces is read there: `--token X`, `API_KEY=X`, `Authorization: X`, `?api_key=X`, `user:X@host`.
  *
  * Why not "every env value must literally be `^${...}$`"? The inherited config legitimately sets
  * non-secret config via env (`MEMORY_FILE_PATH: ./memory/MEMORY.md`, `VAULT_PATH: ./brain`) — those are
@@ -55,6 +57,23 @@ function isSafeConfigLiteral(key, raw) {
   return false; // long opaque literal in an env slot → must be a ${...} ref
 }
 
+/** The [name, value] pairs that a command line or an address gives to a credential. */
+function* credentialsIn(texts) {
+  for (const [i, text] of texts.entries()) {
+    if (typeof text !== "string") continue;
+    const [, name, sep, value] = /^-{0,2}([\w-]+)(?:(=|:\s*)([\s\S]*))?$/.exec(text) ?? [];
+    const next = texts[i + 1];
+    if (sep) yield [name, value];
+    else if (name && text.startsWith("-") && typeof next === "string" && !/^--?[A-Za-z]/.test(next)) yield [name, next];
+    if (!/^[a-z][\w+.-]*:\/\//i.test(text)) continue;
+    const login = /:\/\/((?:\$\{[^}]*\}|[^/?#@\s])*)@/.exec(text)?.[1] ?? "";
+    const [, user, password] = /^((?:\$\{[^}]*\}|[^:])*)(?::([\s\S]*))?$/.exec(login) ?? [];
+    if (password !== undefined) yield ["password", password];
+    else if (/^http/i.test(text)) yield ["password", user]; // https://TOKEN@host: the name is the credential
+    for (const [, key, val] of text.matchAll(/[?&#]([\w.-]+)=((?:\$\{[^}]*\}|[^&#])*)/g)) yield [key, val];
+  }
+}
+
 function fail(msg) {
   process.stderr.write(`✗ check-mcp-env-refs: ${msg}\n`);
   process.exit(1);
@@ -97,9 +116,19 @@ function checkFile(path, label, requireTurbo) {
     }
   }
 
+  for (const [name, server] of Object.entries(servers)) {
+    for (const [slot, texts] of [["args", server?.args], ["url", [server?.url]]]) {
+      for (const [key, value] of credentialsIn(Array.isArray(texts) ? texts : [])) {
+        if (SECRET_NAME.test(key.replace(/([a-z])([A-Z])/g, "$1_$2")) && !isSafeConfigLiteral("SECRET", value)) {
+          violations.push(`${name}.${slot} gives ${key} a literal that must be a \${...} ref`);
+        }
+      }
+    }
+  }
+
   if (violations.length > 0) {
     for (const v of violations) process.stderr.write(`  - ${v}\n`);
-    fail(`${violations.length} env or header value(s) in ${label} hardcode a potential secret — use \${...} refs`);
+    fail(`${violations.length} value(s) in ${label} hardcode a potential secret — use \${...} refs`);
   }
   return Object.keys(servers).length;
 }

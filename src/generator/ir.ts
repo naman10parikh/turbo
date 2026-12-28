@@ -29,10 +29,14 @@ export interface IRSchema {
     | "enum"
     | "array"
     | "object"
+    | "record" // an object whose fields the spec does not name
+    | "union"
     | "unknown";
   readonly enumValues?: readonly IREnumValue[];
   readonly items?: IRSchema;
   readonly properties?: readonly IRProperty[];
+  /** The members of a union (3.1 `type: ["string", "integer"]`). */
+  readonly options?: readonly IRSchema[];
   readonly minLength?: number;
   /** The value may also be null (3.0 `nullable: true`, 3.1 `type: [T, "null"]`). */
   readonly nullable?: boolean;

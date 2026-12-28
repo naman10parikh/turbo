@@ -29,6 +29,10 @@ function emitLeaf(s: IRSchema, dropDefaults: boolean): string {
       return `z.array(${emitSchema(s.items ?? { kind: "unknown" }, dropDefaults)})`;
     case "object":
       return emitObject(s, false);
+    case "record":
+      return "z.record(z.string(), z.unknown())";
+    case "union":
+      return `z.union([${(s.options ?? []).map((o) => emitSchema(o, dropDefaults)).join(", ")}])`;
     case "unknown":
     default:
       return "z.unknown()";

@@ -68,7 +68,7 @@ for (let group = 0; group < 50; group++) {
 }
 
 // 2) A request to any path in the spec reaches its operation, and the check gives back the values that were sent.
-const LITERAL = ["v", "a", "1", "-", ".", "_", "~", ":", "(", ")", "+", "$", "=", ",", "é", "名"];
+const LITERAL = ["v", "a", "1", "-", ".", "_", "~", ":", "(", ")", "+", "$", "=", ",", "é", "名", "*"];
 const VALUE = ["a", "1", ".", "-", " ", "%", "/", "?", "#", "+", ":", "é", "用户", "🙂", "v".repeat(300)];
 const paths = {};
 const calls = Array.from({ length: 1000 }, (_, i) => ({ path: `/r${i}`, url: `/r${i}`, sent: {} }));
@@ -79,6 +79,8 @@ for (const call of calls) {
     call.path += `/${before}{${name}}${after}`;
     call.url += `/${encodeURI(before)}${encodeURIComponent(value)}${encodeURI(after)}`;
     call.sent[name] = value;
+    const fixed = pick(["", words(LITERAL).replace(/^\.+$/, "f")]); // a segment of fixed text only
+    if (fixed) (call.path += `/${fixed}`), (call.url += `/${encodeURI(fixed)}`);
   }
   const parameters = Object.keys(call.sent).map((name) => ({ name, in: "path", required: true, schema: { type: "string" } }));
   const get = { responses: { 200: { description: "ok" } } };
@@ -90,7 +92,9 @@ for (const [i, { path, url, sent }] of calls.entries()) {
   assert.ok(route, `no parameter check for ${path}`);
   const app = new Hono().get(JSON.parse(route), (c) => c.json(new Function("z", `return ${check}`)(z).safeParse(c.req.param())));
   const res = await app.request(url);
-  assert.deepEqual(res.ok && (await res.json()).data, sent, `${path} answered ${res.status} to ${url} with other values`);
+  const { data } = res.ok ? await res.json() : {};
+  for (const key of Object.keys(data ?? {})) if (/^fixed\d+$/.test(key)) delete data[key]; // fixed text, not a value
+  assert.deepEqual(data, sent, `${path} answered ${res.status} to ${url} with other values`);
 }
 
 // 3) A credential slot never holds a literal: the check names each one, whatever it starts with, and passes a ref.

@@ -108,7 +108,7 @@ ${ir.operations
   .map(
     (op) => `
   it(${JSON.stringify(`GET ${op.rawPath} responds ${op.responseStatus} with a conformant body`)}, async () => {
-    const res = await server.request(${JSON.stringify(op.honoPath)});
+    const res = await server.request(${JSON.stringify(op.rawPath)});
     expect(res.status).toBe(${op.responseStatus});
     // Runtime conformance: a real response is JSON-parseable (the contract holds).
     const body = await res.json();
@@ -196,6 +196,7 @@ export function gitignoreSource(): string {
 
 interface OAProp {
   type?: string | string[];
+  anyOf?: OAProp[];
   enum?: readonly IREnumValue[];
   items?: OAProp;
   properties?: Record<string, OAProp>;
@@ -207,6 +208,7 @@ function irNodeToOA(schema: {
   kind: string;
   enumValues?: readonly IREnumValue[];
   items?: unknown;
+  options?: readonly unknown[];
   properties?: ReadonlyArray<{ name: string; schema: unknown; required: boolean }>;
   nullable?: boolean;
   minLength?: number;
@@ -214,6 +216,7 @@ function irNodeToOA(schema: {
   if (schema.nullable) {
     // The published document is 3.1, where null is one of the types.
     const base = irNodeToOA({ ...schema, nullable: false });
+    if (base.anyOf) return { anyOf: [...base.anyOf, { type: "null" }] };
     return base.type ? { ...base, type: [base.type, "null"].flat() } : base;
   }
   switch (schema.kind) {
@@ -229,6 +232,10 @@ function irNodeToOA(schema: {
       const required = (schema.properties ?? []).filter((p) => p.required).map((p) => p.name);
       return required.length > 0 ? { type: "object", properties, required } : { type: "object", properties };
     }
+    case "record":
+      return { type: "object" };
+    case "union":
+      return { anyOf: (schema.options ?? []).map((o) => irNodeToOA(o as never)) };
     case "integer":
       return { type: "integer" };
     case "number":
