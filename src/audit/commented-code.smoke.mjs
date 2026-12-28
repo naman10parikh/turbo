@@ -28,4 +28,10 @@ const p04 = (text) => count("P-04", "P-04", "src/x.ts", text);
 assert.equal(p04("// never use .default() with .partial()"), 0, "P-04 flagged a comment");
 assert.equal(p04('const p = z.object({ a: z.string().default("x") }).partial();'), 1, "P-04 missed a live one-liner");
 
+// P-02, S-11: a sample inside a comment or a template string is not code; an origin that is commented out is no leak.
+assert.equal(count("P-02", "P-02", "src/x.ts", "/*\nlet cache = new Map();\n*/"), 0, "P-02 flagged a comment");
+assert.equal(count("P-02", "P-02", "src/x.ts", "const doc = `\nlet cache = new Map();\n`;"), 0, "P-02 flagged a string");
+const pinned = 'cors({\n  // origin: "*",\n  origin: "https://app.example.com",\n  credentials: true,\n})';
+assert.equal(count("S-11", "S-11", "src/x.ts", pinned), 0, "S-11 flagged an origin that is commented out");
+
 process.stdout.write("✓ commented-code smoke PASS\n");

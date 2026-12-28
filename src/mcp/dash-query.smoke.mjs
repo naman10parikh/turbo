@@ -22,6 +22,9 @@ try {
 
   const dashV = await client.callTool({ name: "search_brain", arguments: { query: "-v" } });
   assert.equal(JSON.parse(dashV.content[0].text).query, "-v", "-v must be searched, not read as --version");
+
+  const minus = await client.callTool({ name: "search_brain", arguments: { query: "hono", limit: -1 } });
+  assert.equal(JSON.parse(minus.content[0].text).hits.length, 5, "a limit below 1 must mean the default of 5 hits");
 } finally {
   await client.close();
 }

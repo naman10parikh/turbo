@@ -38,18 +38,12 @@ interface OABody {
   required?: boolean;
   content?: Record<string, OAMediaType>;
 }
-interface OAParam {
-  name: string;
-  in: string;
-  required?: boolean;
-}
 interface OAResponse {
   content?: Record<string, OAMediaType>;
 }
 interface OAOperation {
   operationId?: string;
   summary?: string;
-  parameters?: OAParam[];
   requestBody?: OABody;
   responses?: Record<string, OAResponse>;
 }
@@ -112,10 +106,13 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
   const named = types.filter((t) => t !== "null");
   const orNull = s.nullable || named.length < types.length ? { nullable: true } : {};
   switch (named.length === 1 ? named[0] : undefined) {
-    case "string":
-      return s.minLength !== undefined
-        ? { kind: "string", minLength: s.minLength, ...orNull }
+    case "string": {
+      // The spec is not validated, and text here would be written into the service as code.
+      const minLength = Number(s.minLength);
+      return Number.isInteger(minLength)
+        ? { kind: "string", minLength, ...orNull }
         : { kind: "string", ...orNull };
+    }
     case "number":
       return { kind: "number", ...orNull };
     case "integer":
@@ -129,7 +126,11 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
       if (s.properties) {
         const requiredSet = new Set(s.required ?? []);
         const properties: IRProperty[] = Object.entries(s.properties).map(([name, propSchema]) => {
-          const defaultValue = mergeAllOf(propSchema).default;
+          // `name:` with nothing after it is null in YAML: an unchecked field.
+          const { type, default: raw } = mergeAllOf(propSchema ?? {});
+          // Unquoted YAML such as `default: 1` on a string field: a string, like its enum members.
+          const isText = type === "string" && (typeof raw === "number" || typeof raw === "boolean");
+          const defaultValue = isText ? String(raw) : raw;
           return {
             name,
             schema: normalizeSchema(propSchema, path),
@@ -145,9 +146,24 @@ function normalizeSchema(raw: OASchema | undefined, parents: readonly OASchema[]
   }
 }
 
+/** `v{version}` → ["v", "version", ""]; a segment without a parameter → itself alone. */
+function splitSegment(segment: string): string[] {
+  return segment.split(/\{([^}]+)\}/);
+}
+
 function honoPathOf(rawPath: string): string {
   // OpenAPI `/pets/{petId}` → Hono `/pets/:petId` (Web-standard routing, no path-to-regexp — S-03).
-  return rawPath.replace(/\{([^}]+)\}/g, ":$1");
+  // Hono names whole segments only, so `v{version}` becomes `:version{v[^\x2F]+}`. The slash is written
+  // `\x2F` because Hono's client stops reading the pattern at a plain one.
+  const literal = (text = ""): string => text.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+  return rawPath
+    .split("/")
+    .map((segment) => {
+      const [before, name, after] = splitSegment(segment);
+      if (name === undefined) return segment;
+      return before || after ? `:${name}{${literal(before)}[^\\x2F]+${literal(after)}}` : `:${name}`;
+    })
+    .join("/");
 }
 
 function isPartial(method: Method, operationId: string): boolean {
@@ -156,18 +172,21 @@ function isPartial(method: Method, operationId: string): boolean {
 
 /**
  * Parse + dereference an OpenAPI doc (file path or object) into the ServiceIR.
- * The dereference call is the one place an external library may throw — wrapped at this boundary.
+ * dereference resolves the $refs but does not check the doc against the OpenAPI schema, so the walk can
+ * meet null or a wrong type anywhere: both may throw, and both are wrapped at this boundary.
  */
 export async function parseOpenApi(specPathOrObject: string | object): Promise<Result<ServiceIR, string>> {
-  let doc: OADoc;
   try {
-    // SwaggerParser.dereference validates AND resolves $refs, returning a fully-inlined doc.
-    doc = (await SwaggerParser.dereference(specPathOrObject as never)) as unknown as OADoc;
+    return toServiceIR((await SwaggerParser.dereference(specPathOrObject as never)) as unknown as OADoc);
   } catch (e) {
     return err(`OpenAPI parse/validate failed: ${e instanceof Error ? e.message : String(e)}`);
   }
+}
 
-  const title = doc.info?.title ?? "service";
+/** Walk a fully-inlined doc into the ServiceIR. */
+function toServiceIR(doc: OADoc): Result<ServiceIR, string> {
+  // Unquoted YAML such as `title: 2024` or `summary: 404` is a number, but the published document needs text.
+  const title = String(doc.info?.title ?? "service");
   const version = doc.info?.version ?? "1.0.0";
 
   const namedSchemas: IRNamedSchema[] = Object.entries(doc.components?.schemas ?? {}).map(
@@ -176,13 +195,16 @@ export async function parseOpenApi(specPathOrObject: string | object): Promise<R
 
   const operations: IROperation[] = [];
   for (const [rawPath, pathItem] of Object.entries(doc.paths ?? {})) {
+    const segments = rawPath.split("/").map(splitSegment);
+    if (segments.some((parts) => parts.length > 3)) {
+      return err(`path ${rawPath}: two parameters in one path segment are not supported (Hono names whole segments)`);
+    }
+    // The path itself names its parameters; a spec may declare them on the operation or on the whole path.
+    const pathParams: IRPathParam[] = segments.flatMap(([, name]) => (name === undefined ? [] : [{ name }]));
     for (const method of METHODS) {
       const op = pathItem[method];
       if (!op) continue;
-      const operationId = op.operationId ?? `${method}_${rawPath.replace(/[^a-zA-Z0-9]+/g, "_")}`;
-      const pathParams: IRPathParam[] = (op.parameters ?? [])
-        .filter((p) => p.in === "path")
-        .map((p) => ({ name: p.name }));
+      const operationId = String(op.operationId ?? `${method}_${rawPath.replace(/[^a-zA-Z0-9]+/g, "_")}`);
       const requestSchemaRaw = jsonMedia(op.requestBody?.content);
       const successEntry = Object.entries(op.responses ?? {}).find(
         ([code]) => code.startsWith("2"),
@@ -196,7 +218,7 @@ export async function parseOpenApi(specPathOrObject: string | object): Promise<R
         method,
         honoPath: honoPathOf(rawPath),
         rawPath,
-        summary: op.summary ?? operationId,
+        summary: String(op.summary ?? operationId),
         pathParams,
         ...(requestSchemaRaw ? { requestSchema: normalizeSchema(requestSchemaRaw) } : {}),
         isPartialUpdate: isPartial(method, operationId),

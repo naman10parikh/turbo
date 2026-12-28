@@ -114,7 +114,7 @@ program
   .option("--json", "emit machine-readable JSON", false)
   .option("--limit <n>", "max hits", "5")
   .action((query: string[], o: { json: boolean; limit: string }) => {
-    runBrain({ query: query.join(" "), json: o.json, limit: Number.parseInt(o.limit, 10) || 5 });
+    runBrain({ query: query.join(" "), json: o.json, limit: Math.max(Number.parseInt(o.limit, 10), 0) || 5 });
   });
 
 // --- explain: print one pitfall/scenario/opinion by id ------------------------------------------
