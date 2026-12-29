@@ -18,7 +18,7 @@ const pick = (list) => list[below(list.length)];
 // 1) Writing a service again never deletes what a person added or changed in it, and works when nobody did.
 const service = (title) => emitService({ title, version: "1", namedSchemas: [], operations: [] }, "service");
 const [first, again] = [service("one"), service("two")];
-const MACHINE = ["node_modules/hono/index.js", "dist/src/main.js", "package-lock.json", "logs/runs.jsonl", ".DS_Store"];
+const MACHINE = ["node_modules/hono/index.js", "dist/src/main.js", "package-lock.json", "logs/runs.jsonl", ".DS_Store", "src/.DS_Store"];
 const PERSON = [".env", ".git/HEAD", "src/db.ts", "src/dist/a.ts", "notes/node_modules/a.md", "README.md", "logs/mine.txt", "src/routes/pets.ts"];
 const base = mkdtempSync(join(tmpdir(), "turbo-properties-loss-"));
 try {
@@ -43,6 +43,12 @@ try {
     if (touched !== null && i % 50 === 0) assert.ok(writeTree(out, again, { force: true }).ok, "--force must still replace the folder");
     rmSync(out, { recursive: true, force: true });
   }
+  // --force deletes every change, so the refusal names them all.
+  const two = join(base, "two");
+  assert.ok(writeTree(two, first).ok);
+  writeFileSync(join(two, ".env"), "x");
+  appendFileSync(join(two, "src/app.ts"), "// mine\n");
+  assert.match(String(writeTree(two, again).error), /\.env, src\/app\.ts/);
   // A folder from before turbo kept this record: it cannot be told from one a person worked in.
   const old = join(base, "old");
   assert.ok(writeTree(old, new Map([["package.json", '{ "_generatedBy": "turbo" }'], ["src/app.ts", "x"]])).ok);

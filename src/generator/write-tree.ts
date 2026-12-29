@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { err, ok, type Result } from "../core/result.js";
 
 /** What an install, a build or turbo's run log puts into a service: never the user's work. */
-const REBUILT = new Set(["node_modules", "dist", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".DS_Store", "logs/runs.jsonl"]);
+const REBUILT = new Set(["node_modules", "dist", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "logs/runs.jsonl"]);
 
 /** The hash of one file. package.json holds the hashes, so its own leaves them out. */
 function hashOf(rel: string, contents: string): string {
@@ -34,21 +34,16 @@ export function stampFiles(files: Map<string, string>): void {
   files.set("package.json", JSON.stringify({ ...pkg, _generatedFiles: hashes }, null, 2) + "\n");
 }
 
-/** The first path under `dir` that is not exactly as turbo wrote it. A tree without a record vouches for package.json only. */
-function changedPath(dir: string, recorded: Record<string, unknown> | undefined, under = ""): string | undefined {
-  for (const entry of readdirSync(join(dir, under), { withFileTypes: true })) {
+/** Every path under `dir` that is not exactly as turbo wrote it. A tree without a record vouches for package.json only. */
+function changedPaths(dir: string, recorded: Record<string, unknown> | undefined, under = ""): string[] {
+  return readdirSync(join(dir, under), { withFileTypes: true }).flatMap((entry) => {
     const rel = under + entry.name;
-    if (REBUILT.has(rel)) continue;
-    if (entry.isDirectory()) {
-      const inside = rel === ".git" ? rel : changedPath(dir, recorded, `${rel}/`);
-      if (inside) return inside;
-    } else if (!entry.isFile()) {
-      return rel;
-    } else if (recorded ? recorded[rel] !== hashOf(rel, readFileSync(join(dir, rel), "utf8")) : rel !== "package.json") {
-      return rel;
-    }
-  }
-  return undefined;
+    if (REBUILT.has(rel) || entry.name === ".DS_Store") return []; // Finder leaves one in each folder it opens
+    if (entry.isDirectory()) return rel === ".git" ? [rel] : changedPaths(dir, recorded, `${rel}/`);
+    if (!entry.isFile()) return [rel];
+    const same = recorded ? recorded[rel] === hashOf(rel, readFileSync(join(dir, rel), "utf8")) : rel === "package.json";
+    return same ? [] : [rel];
+  });
 }
 
 /**
@@ -75,11 +70,13 @@ function overwriteSafety(dir: string): { safe: true } | { safe: false; reason: s
   try {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
     if (pkg._generatedBy === "turbo") {
-      const changed = changedPath(dir, pkg._generatedFiles as Record<string, unknown> | undefined);
-      if (changed === undefined) return { safe: true };
+      const changed = changedPaths(dir, pkg._generatedFiles as Record<string, unknown> | undefined);
+      if (changed.length === 0) return { safe: true };
+      // --force deletes all of them, so name them all, or say how many more there are.
+      const list = changed.slice(0, 10).join(", ") + (changed.length > 10 ? `, and ${changed.length - 10} more` : "");
       return {
         safe: false,
-        reason: `refusing to overwrite ${dir}: ${changed} was added or changed after turbo wrote the folder, and would be deleted. Use another --out, or pass --force to delete it`,
+        reason: `refusing to overwrite ${dir}: added or changed after turbo wrote the folder, and would be deleted: ${list}. Use another --out, or pass --force to delete all of that`,
       };
     }
   } catch {
