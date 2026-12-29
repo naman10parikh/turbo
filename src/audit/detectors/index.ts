@@ -5,6 +5,7 @@
  * detector is conservative: it flags the documented symptom, with the file + line for the fix.
  * The generator's own output (B6/B7) MUST pass with zero P-02/P-04 (PLAN Risk #1).
  */
+import { posix } from "node:path";
 import type { Detector, Finding, ScanFile } from "../types.js";
 
 /** Helper: iterate lines with 1-based numbers. */
@@ -117,19 +118,99 @@ const p02: Detector = {
   },
 };
 
-/** Every `name.partial()` in the file that declares `name`, and in the files that import it. */
-function partialReuse(name: string, home: string, code: ReadonlyMap<string, string>): Finding[] {
-  const imported = new RegExp(`\\bimport\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`);
-  return [...code].flatMap(([file, masked]) =>
-    file !== home && !imported.test(masked)
-      ? []
-      : [...masked.matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\.partial\\(\\)`, "g"))].map((m) => ({
+/** The fields with a default of their own in the object given to the call whose `(` is at `open`, and where the call ends. */
+function ownDefaults(masked: string, open: number): { fields: string[]; end: number } {
+  const fields: string[] = [];
+  let [depth, field, i] = [0, open, open];
+  for (; i < masked.length; i++) {
+    const ch = masked.charAt(i);
+    if ("([{".includes(ch)) {
+      if (++depth === 2) field = i;
+    } else if (")]}".includes(ch)) {
+      if (--depth === 0) break;
+    } else if (depth === 2 && ch === ",") field = i;
+    // Depth 2 is the object's own fields; a default inside a nested array item is not reset by PATCH.
+    else if (depth === 2 && masked.startsWith(".default(", i)) fields.push(/^.\s*(\w+)/.exec(masked.slice(field, i))?.[1] ?? "");
+  }
+  return { fields, end: i + 1 };
+}
+
+/**
+ * Follow the calls chained onto a schema from `at`. `fields` are the ones that still have their default at the end.
+ * `partial` is where `.partial(` stands, when any of them has it there.
+ */
+function followChain(masked: string, at: number, fields: readonly string[]): { fields: string[]; partial?: number } {
+  let left = [...fields];
+  const call = /\s*\.\s*(\w+)\s*\(/y;
+  while (left.length > 0) {
+    call.lastIndex = at;
+    const m = call.exec(masked);
+    if (!m) return { fields: /\s*\./y.test(masked.slice(at)) ? [] : left }; // `.shape` and the like is no longer the schema
+    if (m[1] === "partial") return { fields: left, partial: at + m[0].indexOf(".") };
+    const open = call.lastIndex - 1;
+    const added = ownDefaults(masked, open);
+    const args = masked.slice(open, added.end);
+    const named = (field: string): boolean => new RegExp(`\\b${field}\\b`).test(args);
+    if (m[1] === "pick") left = left.filter(named);
+    if (m[1] === "omit") left = left.filter((field) => !named(field));
+    if (/^(?:safeE|e)xtend$/.test(m[1] ?? "")) left = [...left.filter((field) => !named(field)), ...added.fields];
+    at = added.end;
+  }
+  return { fields: left };
+}
+
+/** The name in `const name = `, when that stands right before `at`. */
+function declaredName(masked: string, at: number): string | undefined {
+  return /\b(?:const|let|var)\s+(\w+)\s*(?::[^=;]*)?=\s*$/.exec(masked.slice(Math.max(0, at - 200), at))?.[1];
+}
+
+const IMPORT =
+  /\b(?:import\s+(?:\w+\s*,\s*)?(?:\*\s*as\s+(\w+)|\{([^}]*)\})\s*from|(?:const|let|var)\s+(?:(\w+)|\{([^}]*)\})\s*=\s*require\s*\()\s*(_+)/g;
+type Code = ReadonlyMap<string, { text: string; masked: string }>;
+
+/** What `file` calls the schema `name` that `home` declares: that name, an import's alias, or a member of the whole import. */
+function localNames(name: string, home: string, file: string, code: Code): string[] {
+  if (file === home) return [name];
+  const { text, masked } = code.get(file) ?? { text: "", masked: "" };
+  const bare = (path: string): string => path.replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "");
+  return [...masked.matchAll(IMPORT)].flatMap((m) => {
+    const end = m.index + m[0].length;
+    const path = text.slice(end - (m[5]?.length ?? 0) + 1, end - 1);
+    // Another file that declares the same name: this import is about that one.
+    const target = path.startsWith(".") ? bare(posix.join(posix.dirname(file), path)) : undefined;
+    const other = [...code].find(([p]) => p !== home && bare(p) === target)?.[1].masked;
+    if (other !== undefined && new RegExp(`\\bconst\\s+${name}\\b`).test(other)) return [];
+    const whole = m[1] ?? m[3];
+    if (whole) return [`${whole}.${name}`];
+    return (m[2] ?? m[4] ?? "").split(",").flatMap((part) => {
+      const [, from, as] = /^\s*(\w+)(?:\s*(?:as\s|:)\s*(\w+))?\s*$/.exec(part) ?? [];
+      return from === name ? [as ?? name] : [];
+    });
+  });
+}
+
+/** Every place where the schema `name`, which `home` declares, is made partial while one of `fields` still has its default. */
+function partialReuse(name: string, fields: readonly string[], home: string, code: Code, seen = new Set<string>()): Finding[] {
+  if (fields.length === 0 || seen.has(`${home} ${name}`)) return [];
+  seen.add(`${home} ${name}`);
+  return [...code].flatMap(([file, { masked }]) =>
+    localNames(name, home, file, code).flatMap((local) =>
+      [...masked.matchAll(new RegExp(`(?<![\\w.])${local.replace(".", "\\s*\\.\\s*")}(?=\\s*\\.)`, "g"))].flatMap((m) => {
+        const chain = followChain(masked, m.index + m[0].length, fields);
+        if (chain.partial === undefined) {
+          // `const Create = Task.extend({ ... })` keeps the defaults under a new name.
+          const next = declaredName(masked, m.index);
+          return next ? partialReuse(next, chain.fields, file, code, seen) : [];
+        }
+        return [{
           pitfall: "P-04",
           file,
           line: masked.slice(0, m.index).split("\n").length,
           severity: "critical" as const,
-          message: `schema \`${name}\` (has .default()) is .partial()'d for PATCH — defaults still fire. Build a dedicated no-default PATCH schema.`,
-        })),
+          message: `schema \`${local}\` (has .default()) is .partial()'d for PATCH — defaults still fire. Build a dedicated no-default PATCH schema.`,
+        }];
+      }),
+    ),
   );
 }
 
@@ -139,9 +220,9 @@ const p04: Detector = {
   title: "defaulted create-schema reused for PATCH (Zod .default() data loss)",
   detect(files) {
     const findings: Finding[] = [];
-    const code = new Map(files.filter((f) => isCode(f.path)).map((f) => [f.path, maskText(f.text)]));
+    const code: Code = new Map(files.filter((f) => isCode(f.path)).map((f) => [f.path, { text: f.text, masked: maskText(f.text) }]));
     for (const file of files) {
-      const masked = code.get(file.path);
+      const masked = code.get(file.path)?.masked;
       if (masked === undefined) continue;
       // Flag a schema that carries .default() AND is .partial()'d in the same expression chain
       // (the exact symptom: a defaulted schema being partial'd to validate PATCH).
@@ -157,29 +238,17 @@ const p04: Detector = {
           });
         }
       });
-      // Same chain over several lines: `z.object({ …own field with .default()… }).partial()`.
-      // Depth 2 is the object's own fields; a default inside a nested array item is not reset by PATCH.
-      for (const m of masked.matchAll(/\bz\.object\(/g)) {
-        let i = (m.index ?? 0) + m[0].length - 1;
-        let depth = 0;
-        let ownDefault = false;
-        for (; i < masked.length; i++) {
-          const ch = masked.charAt(i);
-          if ("([{".includes(ch)) depth++;
-          else if (")]}".includes(ch)) {
-            depth--;
-            if (depth === 0) break;
-          } else if (depth === 2 && masked.startsWith(".default(", i)) ownDefault = true;
-        }
-        if (!ownDefault) continue;
-        const chained = /^\)\s*\.partial\(\)/.exec(masked.slice(i));
-        if (!chained) {
-          // The same schema made partial under its own name, whatever the name is, here or in a file that imports it.
-          const name = /\bconst\s+(\w+)\s*=\s*$/.exec(masked.slice(Math.max(0, (m.index ?? 0) - 200), m.index))?.[1];
-          if (name) findings.push(...partialReuse(name, file.path, code));
+      // Same chain over several lines: `z.object({ …own field with .default()… }).partial()`, also with calls between.
+      for (const m of masked.matchAll(/\bz\.(?:strictO|looseO|o)bject\(/g)) {
+        const own = ownDefaults(masked, m.index + m[0].length - 1);
+        const chain = followChain(masked, own.end, own.fields);
+        if (chain.partial === undefined) {
+          // The same schema made partial under a name, whatever the name is, here or in a file that imports it.
+          const name = declaredName(masked, m.index);
+          if (name) findings.push(...partialReuse(name, chain.fields, file.path, code));
           continue;
         }
-        const line = masked.slice(0, i + chained[0].length).split("\n").length;
+        const line = masked.slice(0, chain.partial).split("\n").length;
         if (findings.some((f) => f.file === file.path && f.line === line)) continue; // the line check has it
         findings.push({
           pitfall: "P-04",
