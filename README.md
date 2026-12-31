@@ -99,7 +99,7 @@ In one step, straight from GitHub:
 npx -y -p github:naman10parikh/turbo turbo --help
 ```
 
-From a clone (Node 22.12 or later, pnpm):
+From a clone (Node 22.19 or later, pnpm):
 
 ```bash
 git clone https://github.com/naman10parikh/turbo && cd turbo
