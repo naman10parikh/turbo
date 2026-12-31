@@ -124,7 +124,7 @@ browser. The "if it touches the web, wire a browser tool" clause of the harness 
 
 ## Work on turbo itself
 
-Use Node 22.12 or later, and pnpm. Run everything from the repository root:
+Use Node 22.19 or later, and pnpm. Run everything from the repository root:
 
 ```bash
 pnpm install && pnpm build      # compiles src/ to dist/
