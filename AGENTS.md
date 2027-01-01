@@ -50,7 +50,7 @@ route, a dedicated no-default PATCH schema, `/openapi.json` + Scalar, `/health`,
 **Exit 0 does not mean clean.** Read the JSON body:
 
 - `turbo audit` exits 1 for a critical finding, or when the path is missing or is not a directory. High and medium findings still exit 0, so read `findings`.
-- `turbo stream-doctor` exits 0 even when it finds traps, so read `traps`. It also reports P-11 on a correct call with an inline callback, such as `streamSSE(c, async (stream) => { ... }, onError)`. Check for the third argument yourself.
+- `turbo stream-doctor` exits 0 even when it finds traps, so read `traps`.
 - `turbo check --json` exits 0 with stale pins, so read `stale`. Without `--json` it exits 1.
 - `turbo audit` misses `const cache = new Map()` at the top of a file. It flags only `let` and `var`. Search for the `const` form yourself.
 - `turbo api --runtime workers` is rejected. Only `node` is built.
