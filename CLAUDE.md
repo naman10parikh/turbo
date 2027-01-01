@@ -31,7 +31,7 @@ flips. **Cite the pitfall by ID** (P-04, S-02, O-01), not hand-waving. When the 
 - **Result<T,E>, never try-catch-swallow** — `try/catch` lives once at the boundary, converting an unknown
   throw to a known error type. Every catch warns or is intentionally-silent with a stated reason.
 - Async: always await or handle every rejection; no fire-and-drop promises.
-- Files **< 400 lines**. Named exports, except where a framework needs a default. `const` over `let`. No `var`.
+- New files **< 400 lines**. Named exports, except where a framework needs a default. `const` over `let`. No `var`.
 - **NEVER `new Map()` for cross-request state in Vercel API routes** — externalize (Upstash/Supabase) or pass
   IDs from the client. Cold-empty AND Fluid-racy (O-01/P-02).
 
@@ -44,7 +44,7 @@ CLIs/tests · ship Vercel-Node, promote latency-critical routes to Cloudflare Wo
 ## The boundary (hard — do NOT cross)
 
 turbo owns **API/runtime ONLY.** **Rate-limit / cache / KV / edge-store = echo's seam (Wave 2).** turbo
-emits the cache-control / ETag / `Vary` *header semantics* it owns and stops — it never holds the store
+owns the cache-control / ETag / `Vary` *header semantics* (no generated service sets them) and stops — it never holds the store
 (the `new Map()` law forbids it anyway). Not pixel's (frontend) / pebble's (mobile) / acorn's (DB schema) /
 badge's (auth) / penny's (billing) / rocket's (deploy+CI) verticals. turbo runs on the deploy host and
 exposes routes those employees consume; it does not own their pipelines.
