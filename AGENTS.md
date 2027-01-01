@@ -26,18 +26,19 @@ Zod-boundary validation, API-contract design (REST/RPC/OpenAPI/versioning), type
 output streaming (SSE/WS), contract-testing its own routes, surviving the serverless/edge state boundary,
 being agent-operable, and safe (Strangler-Fig) framework migration.
 
-**THE acceptance test:** `turbo api --spec <openapi>` → a typed Hono service with Zod boundaries at every
-route, a dedicated no-default PATCH schema, `/openapi.json` + Scalar, `/health`, Pino JSON logs, an
-`hcWithType` client, and green contract tests.
+**THE acceptance test:** `turbo api --spec <openapi>` → a typed Hono service with Zod checks on JSON bodies and a
+dedicated no-default PATCH schema. It has `/openapi.json` + Scalar, `/health`, Pino JSON logs, an `hcWithType` client
+and a contract test that must pass. turbo drops query and header parameters and `security` rules, and never checks
+path parameter types, `oneOf`/`anyOf` or limits such as `maximum`. It gives no warning, so add those yourself.
 
 ## The CLI command tree (Bash-invokable, `--json` on data commands)
 
 | Command | What it does |
 |---|---|
-| `turbo api --spec <openapi> [--out <dir>] [--runtime node] [--force] [--json]` | **The acceptance test.** OpenAPI → typed Hono service (Zod boundaries, typed routes chained to one `AppType`, `/openapi.json`+Scalar, `/health`, Pino, `hcWithType`), contract tests green. |
-| `turbo scaffold [--name <n>] [--out <dir>]` | Stand up a blank law-compliant Hono service from the `w3cj/hono-open-api-starter` baseline, deps bumped to current pins. |
+| `turbo api --spec <openapi> [--out <dir>] [--runtime node] [--force] [--json]` | **The acceptance test.** OpenAPI → typed Hono service (Zod boundaries, typed routes chained to one `AppType`, `/openapi.json`+Scalar, `/health`, Pino, `hcWithType`) and its contract test. It does not run that test: run `npm install && npm run contract` in the new folder. |
+| `turbo scaffold [--name <n>] [--out <dir>]` | Write a law-compliant Hono service with an example `tasks` resource to replace, deps at current pins. |
 | `turbo audit <dir> [--json]` | Run six detectors (not all 16 pitfalls in `brain/KNOWN-PITFALLS.md`) over a service — `new Map()`/Fluid race (P-02), PATCH `.default()` (P-04), missing `tsc --noEmit` (P-09), SSE traps (P-10/P-11), RPC-type loss (P-03), CORS+credentials (S-11). Findings keyed by P-ID. |
-| `turbo check [--json]` | Version-drift oracle: `npm view <pkg> version` vs `brain/TOOL-MATRIX.md` pins; flags EOL runtimes (Node 20) + the Hono security floor (<4.12.16 = vulnerable). Offline-safe. |
+| `turbo check [--json]` | Version-drift oracle: `npm view <pkg> version` vs the `brain/TOOL-MATRIX.md` pins of Hono, Zod, `@hono/zod-openapi`, `@orpc/server` and neverthrow only; flags a Hono pin <4.12.16 (vulnerable). It never reads your service, so check its Hono and Node versions yourself. `eol` always names Node 20. With `online: false`, an empty `stale` proves nothing. |
 | `turbo contract <dir> [--json]` | **Not built yet:** it reports a stub and exits 2. In a service turbo generated, run `npm install && npm run contract` instead. That test checks that `/health`, `/openapi.json` and each GET route without path parameters answer with JSON. It does not check bodies against the schema. |
 | `turbo stream-doctor <file>` | Audit a streaming route for two SSE traps: missing 3rd-arg error handler (P-11) and missing `X-Accel-Buffering:no` (P-10). It does not check for a `while(!stream.aborted)` loop. |
 | `turbo migrate-plan <dir> --to <fastify\|hono>` | **Not built yet:** it reports a stub and exits 2. For the method (wrap, then strangle; never big-bang), run `turbo explain S-07`. |
@@ -94,9 +95,9 @@ Both declare `model: opus`, which is an alias and not a model ID. Leave that lin
 
 - `scaffold-hono-service` (S-10 + O-02/O-08/O-09) → `turbo scaffold` / `api` / `audit`
 - `audit-serverless-state` (S-01 + O-01 + P-02) → `turbo audit`
-- `zod-boundary-and-patch` (S-02 + O-04 + P-04/P-05) → `turbo audit` / `explain P-04`
+- `zod-boundary-and-patch` (S-02 + O-04 + P-04/P-05) → `turbo audit`
 - `sse-streaming-safely` (S-08 + O-12 + P-10/P-11/P-12) → `turbo stream-doctor`
-- `design-api-contract` (O-07/O-08/O-10/O-11) → `turbo api` / `contract` / `brain`
+- `design-api-contract` (O-07/O-08/O-10/O-11) → `turbo api`, then `npm run contract` in the new service
 
 ## The hard boundary (what turbo REFUSES)
 
